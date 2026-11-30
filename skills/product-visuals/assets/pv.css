@@ -23,8 +23,13 @@
 /* ---- Mini tour: <div class="pv-tour" data-pv-tour data-cur="1"> stage + <ol class="pv-steps">. In the stage,
    data-show="2 3" shows an element only on those steps, data-glow="2" rings it on step 2. ---- */
 .pv-tour { margin: 24px 0; font-family: var(--pv-font); }
-.pv-stage { position: relative; overflow: hidden; border: 1px solid var(--pv-line); border-radius: var(--pv-radius); background: var(--pv-soft); }
+.pv-stage { position: relative; overflow: hidden; border: 1px solid var(--pv-line); border-radius: var(--pv-radius); background: var(--pv-soft); container-type: inline-size; }
 .pv-stage * { pointer-events: none; }
+/* data-pv-width="1100": the mock is laid out at that width and zoomed to the stage (pv.js sets --pv-zoom), so a
+   narrow article column shows the same wide screen as the screenshot instead of a reflowed, squeezed one.
+   Stages up to 640px reflow at real size instead; product CSS hides secondary panes there. */
+.pv-tour[data-pv-fit] .pv-stage > .pv-mock { box-sizing: border-box; width: var(--pv-w); zoom: var(--pv-zoom, 1); }
+@container (max-width: 640px) { .pv-tour[data-pv-fit] .pv-stage > .pv-mock { width: auto; zoom: 1; } }
 .pv-steps { margin: 12px 0 0; padding-left: 1.4em; }
 .pv-steps li { margin: 4px 0; }
 .pv-nav { display: none; }

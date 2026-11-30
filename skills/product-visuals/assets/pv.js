@@ -4,7 +4,21 @@
 (function () {
   if (window.pvLoaded) return; // a page that includes the file twice still binds once
   window.pvLoaded = true;
+  function fit(root) { // data-pv-width: lay the mock out at that width and zoom it to the stage (pv.css)
+    var w = parseInt(root.getAttribute('data-pv-width'), 10), stage = root.querySelector('.pv-stage');
+    if (!w || !stage || !window.ResizeObserver) return;
+    var last = 0;
+    function update() { // only on a width change: the zoom changes the stage's height, which would re-fire the observer
+      var cw = stage.clientWidth;
+      if (cw && cw !== last) { last = cw; root.style.setProperty('--pv-zoom', String(cw / w)); }
+    }
+    root.style.setProperty('--pv-w', w + 'px');
+    root.setAttribute('data-pv-fit', '');
+    update();
+    new ResizeObserver(function () { requestAnimationFrame(update); }).observe(stage);
+  }
   function tour(root) {
+    fit(root);
     var steps = root.querySelectorAll('.pv-steps > li');
     var n = steps.length;
     if (!n) return;
