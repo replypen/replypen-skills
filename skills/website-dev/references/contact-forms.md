@@ -14,13 +14,14 @@ the visitor**. Nothing is stored on the site; the visitor never gets a mail.
 
 ## The recipient
 
-- **Set by the project's ReplyPen admin**, not in the website repo:
+- **Set by a ReplyPen project admin**, not in the website repo: in the ReplyPen chat ("send my contact
+  form to info@example.com", then **Apply** on the card), or
   `rp project repo set [--tenant <slug>] <site-repo> form_to=<address>` (`rp project repo set --help`).
-  Any address the owner owns; it needs no ReplyPen mailbox.
+  Any address the owner owns; it needs no ReplyPen mailbox. Whoever applies it answers for it.
 - Empty ⇒ the scope's oldest connected email mailbox (also when ReplyPen is paused there).
 - Neither ⇒ every submission fails (`?form_error=server`).
 - The address is never in the page or a form field: a visitor or script cannot redirect the mail.
-- ReplyPen's chat agent cannot change it: it tells the owner to ask their ReplyPen admin.
+- A member who is not a project admin asks one: the chat says so instead of changing it.
 
 ## Best practices
 
