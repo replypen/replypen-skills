@@ -70,8 +70,9 @@ it wins. ReplyPen's chat agent reads only that `AGENTS.md`; it cannot build, you
 - A content ask touches content files only (AGENTS.md lists the off-limits ones). Build files
   (`package.json`, lockfile, `.eleventy.js`, `build.sh`, `wrangler.*`, `_headers`, `_redirects`,
   `.github/`) change only when the task is about them, then step 8 applies.
-- Contact form: never rename fields or the endpoint. Do not submit the real form to test layout: it
-  mails the customer's inbox.
+- Contact form: never rename fields or the endpoint; the recipient is the owner's own address, set in
+  ReplyPen, not in the repo ([references/contact-forms.md](references/contact-forms.md)). Do not submit
+  the real form to test layout: it mails the customer's inbox.
 - Learned something durable about this site (a new recipe, a page type)? Add it to its AGENTS.md,
   concise: it is pasted into every chat edit (cap ~16 KB).
 
