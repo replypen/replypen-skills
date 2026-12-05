@@ -1,0 +1,10 @@
+{%- assign s = site -%}
+{%- comment -%}
+  ReplyPen visitor statistics (in <head>), after consent.html so the consent state is known. Off unless
+  _data/site.yml sets stats: baseline | full | consent. Recipe: website-dev references/stats.md.
+{%- endcomment -%}
+{%- if s.stats == "baseline" or s.stats == "full" or s.stats == "consent" %}
+  {%- capture cfg -%}{"mode": {{ s.stats | jsonify }}, "endpoint": {{ s.stats_endpoint | jsonify }}, "site_url": {{ s.url | jsonify }}}{%- endcapture %}
+  <meta name="stats-config" content="{{ cfg | escape }}">
+  <script src="/assets/pulse.js" defer></script>
+{%- endif %}
