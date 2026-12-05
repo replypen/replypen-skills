@@ -27,12 +27,13 @@ monthly findability report shows it. Files: [assets/stats/](../assets/stats/) (a
 | File | Role |
 |---|---|
 | `assets/pulse.js` | Beacons `view` on load (once visible) and `leave` with visible ms on hide (≤ 30 min per pageview) to `stats_endpoint`. Sends nothing under Global Privacy Control / Do Not Track, in automation, or off the host in `url` (previews, localhost). Reads consent from `window.kaConsent` / `ka:consent` ([consent.md](consent.md)); in `full`, accepting on a page whose view already went out sends one `consent` event with the ids (a consented twin, not a second view). Test: `node --test skills/website-dev/assets/stats/pulse.test.mjs`. |
-| `_includes/stats.html` | In `<head>` **after** `consent.html`: renders nothing unless `stats` is `baseline`, `full` or `consent`. Front matter `stats_path` replaces a page's URL in the beacon: `404.html` sets `stats_path: /404` (a typed URL can hold an e-mail address). |
+| `_includes/stats.html` | In `<head>` **after** `consent.html`: renders nothing unless `stats` is `baseline`, `full` or `consent`. The beacon carries the page's build-time permalink (`page.url`), never the address bar, query or fragment; front matter `stats_path` overrides it (`404.html`: `stats_path: /404`). Another generator (Astro, Jekyll): pass its permalink the same way. |
 | `_data/site.yml` | `stats` and `stats_endpoint: "https://e.replypen.com/v1/<project>[/<tenant>]"` (kickstart fills it). |
 | `_headers` | CSP `connect-src 'self' https://e.replypen.com`. |
 
-Personal data in a URL (e-mail address, ≥ 6-digit number, UUID, long letter+digit token) is replaced by
-`[redacted]` in paths and dropped from UTM values by the collector before anything is stored, consent or not.
+The collector keeps a path only as lowercase slug segments (each with a letter, or a number of ≤ 4 digits), else
+`/(other)`, and a UTM value only as one lowercase slug word with fewer than 5 digits: no e-mail address, phone,
+IBAN or national-register number is stored, consent or not. Use lowercase permalinks with `-`.
 
 ## Privacy text (add to the site's privacy or cookie page when switching on)
 

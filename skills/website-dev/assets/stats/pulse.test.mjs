@@ -99,3 +99,10 @@ test("consent mode flags its views consented, without setting cookies", () => {
   assert.deepEqual([p.sent[0].k, p.sent[0].c, p.sent[0].vid], ["view", 1, undefined]);
   assert.equal(p.jar.size, 0);
 });
+
+test("the beacon carries the build-time permalink, never the address bar", () => {
+  const p = page({ path: "/bevestig/jan.peeters@gmail.com", statsPath: "/bevestig" });
+  assert.equal(p.sent[0].p, "/bevestig");
+  const q = page({ path: "/u/0475-12-34-56" }); // no permalink in the config: nothing from the URL either
+  assert.equal(q.sent[0].p, "/(other)");
+});

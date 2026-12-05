@@ -35,8 +35,10 @@
   };
 
   const q = new URLSearchParams(location.search);
-  // cfg.path: a fixed path for pages whose URL is not ours to report (the 404 page echoes whatever was typed).
-  const base = { p: cfg.path || location.pathname, r: document.referrer, us: q.get("utm_source") || "", um: q.get("utm_medium") || "", uc: q.get("utm_campaign") || "" };
+  // cfg.path: the page's own permalink, written at build time (404.html: /404). Never location.pathname, query or
+  // fragment: what a visitor typed or a link carried can hold personal data. Only the UTM values are read from the
+  // query, and the collector keeps those only as short lowercase slug words.
+  const base = { p: cfg.path || "/(other)", r: document.referrer, us: q.get("utm_source") || "", um: q.get("utm_medium") || "", uc: q.get("utm_campaign") || "" };
   const send = (extra) => {
     const body = JSON.stringify({ ...base, ...extra, ...ids() });
     if (!(nav.sendBeacon && nav.sendBeacon(cfg.endpoint, body))) {
