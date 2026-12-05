@@ -55,6 +55,14 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(live["checks"]["indexable"]["score"], 1.0)
         self.assertEqual(live["checks"]["robots"]["score"], 1.0)
 
+    def test_single_language_site_with_en_prefixed_slug_has_no_language_part(self):
+        one_lang = re.sub(r'<link rel="alternate" hreflang="[^"]+" href="[^"]+">', "", GOOD)
+        crawl = crawl_of(one_lang)
+        crawl["pages"][0]["url"] = "https://x.example/behandelingen/endodontie/"
+        self.assertNotIn("hreflang", s.score_site(crawl)["checks"])
+        crawl["pages"][0]["url"] = "https://x.example/en/team"
+        self.assertIn("hreflang", s.score_site(crawl)["checks"])
+
     def test_robots_blocking_one_ai_bot_costs_points(self):
         blocked = scored(GOOD, robots="User-agent: GPTBot\nDisallow: /")
         self.assertLess(blocked["checks"]["robots"]["score"], 1.0)
@@ -72,6 +80,25 @@ class RobustnessTest(unittest.TestCase):
     def test_non_http_and_malformed_urls_do_not_raise(self):
         self.assertEqual(s.fetch("file:///etc/passwd")["status"], 0)
         self.assertEqual(s.fetch("http://[bad")["status"], 0)
+
+    def test_dropped_browser_ua_retries_as_plain_client(self):
+        seen, real = [], s._fetch
+
+        def fake(url, ua, method):
+            seen.append(ua)
+            ok = ua == s.PLAIN_UA
+            return {"url": url, "status": 200 if ok else 0, "headers": {}, "body": "", "bytes": 0, "ttfb": 0,
+                    **({} if ok else {"error": "Remote end closed connection"})}
+
+        s._fetch = fake
+        try:
+            self.assertEqual(s.fetch("https://x.example/")["status"], 200)
+            self.assertEqual(seen, [s.BROWSER_UA, s.PLAIN_UA])
+            seen.clear()
+            self.assertEqual(s.fetch("https://x.example/", ua=s.AI_FETCHERS["GPTBot"])["status"], 0)
+            self.assertEqual(len(seen), 1)  # bot UAs are measured as-is
+        finally:
+            s._fetch = real
 
 
 class CrawlSampleTest(unittest.TestCase):
