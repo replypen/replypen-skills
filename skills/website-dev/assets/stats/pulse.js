@@ -24,6 +24,8 @@
   // rp_vid: 13 months from first set, never extended. rp_sid: 30 minutes, renewed on every beacon.
   const counting = () => cfg.mode === "full" && analytics();
   const ids = () => {
+    // `consent` mode measures only consented visitors, without cookies: the flag tells the report so.
+    if (cfg.mode === "consent") return analytics() ? { c: 1 } : {};
     if (!counting()) return {};
     let vid = readCookie(VID);
     if (!vid) writeCookie(VID, (vid = randomId()), 13 * 30 * 86400);

@@ -93,3 +93,9 @@ test("visible time is capped at 30 minutes per pageview, not per hide", () => {
   p.hide(); // nothing left to report
   assert.equal(p.sent.filter((e) => e.k === "leave").length, 2);
 });
+
+test("consent mode flags its views consented, without setting cookies", () => {
+  const p = page({ mode: "consent", consent: { analytics: true } });
+  assert.deepEqual([p.sent[0].k, p.sent[0].c, p.sent[0].vid], ["view", 1, undefined]);
+  assert.equal(p.jar.size, 0);
+});
