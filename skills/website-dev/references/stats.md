@@ -31,9 +31,19 @@ monthly findability report shows it. Files: [assets/stats/](../assets/stats/) (a
 | `_data/site.yml` | `stats` and `stats_endpoint: "https://e.replypen.com/v1/<project>[/<tenant>]"` (kickstart fills it). |
 | `_headers` | CSP `connect-src 'self' https://e.replypen.com`. |
 
-The collector keeps a path only as lowercase slug segments (each with a letter, or a number of ≤ 4 digits), else
-`/(other)`, and a UTM value only as one lowercase slug word with fewer than 5 digits: no e-mail address, phone,
-IBAN or national-register number is stored, consent or not. Use lowercase permalinks with `-`.
+## What we store before consent
+
+- **Path:** the page's build-time permalink, kept only as lowercase slug segments (each with a letter, or a number
+  of ≤ 4 digits), else `/(other)`. Use lowercase permalinks with `-`.
+- **Referrer:** its registrable domain only (`x.blogspot.com` → `blogspot.com`).
+- **Campaign tags:** `utm_source` and `utm_medium` (one lowercase slug word, fewer than 5 digits). `utm_campaign`
+  only after consent; `utm_content`/`utm_term` never.
+- **Edge facts:** country, first-level region, device class (mobile/tablet/desktop), bot flag; visible time.
+- Never: IP address, user agent, cookies or ids, full referrer, query string, fragment.
+
+Accepted residuals: a referrer that is a person's own domain (`janpeeters.be`: a public website); a crafted request
+can write a path- or tag-shaped string (say a letter-prefixed number), never what a real visitor typed, because
+real pages send their build-time permalink.
 
 ## Privacy text (add to the site's privacy or cookie page when switching on)
 
