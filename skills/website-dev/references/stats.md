@@ -26,10 +26,13 @@ monthly findability report shows it. Files: [assets/stats/](../assets/stats/) (a
 
 | File | Role |
 |---|---|
-| `assets/pulse.js` | Beacons `view` on load (once visible) and `leave` with visible ms on hide to `stats_endpoint`. Sends nothing under Global Privacy Control / Do Not Track, in automation, or off the host in `url` (previews, localhost). Reads consent from `window.kaConsent` / `ka:consent` ([consent.md](consent.md)). |
-| `_includes/stats.html` | In `<head>` **after** `consent.html`: renders nothing unless `stats` is `baseline`, `full` or `consent`. |
+| `assets/pulse.js` | Beacons `view` on load (once visible) and `leave` with visible ms on hide (≤ 30 min per pageview) to `stats_endpoint`. Sends nothing under Global Privacy Control / Do Not Track, in automation, or off the host in `url` (previews, localhost). Reads consent from `window.kaConsent` / `ka:consent` ([consent.md](consent.md)); in `full`, accepting on a page whose view already went out sends one `consent` event with the ids (a consented twin, not a second view). Test: `node --test skills/website-dev/assets/stats/pulse.test.mjs`. |
+| `_includes/stats.html` | In `<head>` **after** `consent.html`: renders nothing unless `stats` is `baseline`, `full` or `consent`. Front matter `stats_path` replaces a page's URL in the beacon: `404.html` sets `stats_path: /404` (a typed URL can hold an e-mail address). |
 | `_data/site.yml` | `stats` and `stats_endpoint: "https://e.replypen.com/v1/<project>[/<tenant>]"` (kickstart fills it). |
 | `_headers` | CSP `connect-src 'self' https://e.replypen.com`. |
+
+Personal data in a URL (e-mail address, ≥ 6-digit number, UUID, long letter+digit token) is replaced by
+`[redacted]` in paths and dropped from UTM values by the collector before anything is stored, consent or not.
 
 ## Privacy text (add to the site's privacy or cookie page when switching on)
 
