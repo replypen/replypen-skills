@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,6 +32,9 @@ from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
 BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36 findability-score/1.0"
+# Some hosts drop a Python client that claims to be Chrome (TLS fingerprint ≠ UA; iserna.be 2026-12) while serving
+# crawlers fine: without a retry the whole old site scores "unreachable".
+PLAIN_UA = "findability-score/1.0"
 # User agents the big answer engines and search engines crawl with (robots.txt names + a realistic UA string).
 AI_FETCHERS = {
     "GPTBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)",
@@ -50,7 +55,15 @@ TIMEOUT = 20
 
 
 def fetch(url: str, ua: str = BROWSER_UA, method: str = "GET") -> dict:
-    """{'url' (after redirects), 'status' (0 = no answer), 'headers', 'body', 'bytes', 'ttfb'}; never raises."""
+    """{'url' (after redirects), 'status' (0 = no answer), 'headers', 'body', 'bytes', 'ttfb'}; never raises.
+    No answer to the browser UA → one retry as a plain client (see PLAIN_UA)."""
+    res = _fetch(url, ua, method)
+    if res["status"] == 0 and ua == BROWSER_UA and "not http(s)" not in res.get("error", ""):
+        res = _fetch(url, PLAIN_UA, method)
+    return res
+
+
+def _fetch(url: str, ua: str, method: str) -> dict:
     t0 = time.monotonic()
     try:
         if urlparse(url).scheme not in ("http", "https"):
@@ -409,7 +422,7 @@ def score_site(c: dict, assume_indexable: bool = False, city: str = "", speed: d
     first = (home.title + " " + " ".join(home.headings[:1]) + " " + " ".join(home.words[:120])).lower()
     res["place"] = (1.0 if city and city.lower() in first else 0.0, city)
     multi = any(len(p.hreflang) >= 2 for p in pp) or len({p.lang[:2] for p in pp if p.lang}) > 1 or any(
-        "/en" in urlparse(p["url"]).path for p in ok)
+        re.match(r"/en(/|$)", urlparse(p["url"]).path) for p in ok)  # not /endodontie
     if multi:
         linked = sum(1 for p in pp if len(p.hreflang) >= 2)
         res["hreflang"] = (linked / len(pp) if pp else 0.0, f"{linked}/{len(pp)}")
@@ -432,16 +445,26 @@ def totals(s: dict) -> dict:
             "parts": {k: v for k, v in parts.items() if v is not None}}
 
 
+def chrome_env() -> dict:
+    """Lighthouse finds an installed Chrome; on a WSL/Linux box without one, point it at Playwright's Chromium."""
+    env = dict(os.environ)
+    if not env.get("CHROME_PATH") and not any(shutil.which(n) for n in ("google-chrome", "chromium", "chromium-browser")):
+        bundled = sorted(Path.home().glob(".cache/ms-playwright/chromium-*/chrome-linux*/chrome"))
+        if bundled:
+            env["CHROME_PATH"] = str(bundled[-1])
+    return env
+
+
 def lighthouse(url: str, runs: int) -> dict | None:
     """Median mobile Lighthouse performance over `runs` runs (local Chrome, simulated 4G throttling)."""
-    got = []
+    got, env = [], chrome_env()
     for _ in range(runs):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lh.json"
             cmd = ["pnpm", "dlx", "lighthouse@12.8.2", url, "--quiet", "--only-categories=performance",
                    "--output=json", f"--output-path={out}", "--chrome-flags=--headless=new --no-sandbox"]
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=240, env=env)
                 lh = json.loads(out.read_text())
                 got.append((float(lh["categories"]["performance"]["score"]),
                             lh["audits"]["largest-contentful-paint"]["numericValue"] / 1000,
