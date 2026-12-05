@@ -74,6 +74,33 @@ class RobustnessTest(unittest.TestCase):
         self.assertEqual(s.fetch("http://[bad")["status"], 0)
 
 
+class CrawlSampleTest(unittest.TestCase):
+    """A caller's page list replaces the sitemap's own order (which may never reach the pages that matter)."""
+
+    def setUp(self):
+        locs = "".join(f"<url><loc>https://x.example/a{i:02d}</loc></url>" for i in range(30))
+        locs += "<url><loc>https://x.example/products/one</loc></url>"
+
+        def fake(url, ua=s.BROWSER_UA, method="GET"):
+            body = f"<urlset>{locs}</urlset>" if url.endswith("sitemap.xml") else GOOD
+            return {"url": url, "status": 200, "headers": {}, "body": body, "bytes": len(body), "ttfb": 0.1}
+        self.real, s.fetch = s.fetch, fake
+
+    def tearDown(self):
+        s.fetch = self.real
+
+    def test_default_follows_the_sitemap(self):
+        urls = [p["url"] for p in s.crawl("https://x.example")["pages"]]
+        self.assertEqual(len(urls), s.MAX_PAGES)
+        self.assertNotIn("https://x.example/products/one", urls)
+
+    def test_sample_is_crawled_in_order_on_the_given_host(self):
+        c = s.crawl("https://x.example", sample=["https://prod.example/products/one", "/a05", "https://x.example/"])
+        self.assertEqual([p["url"] for p in c["pages"]],
+                         ["https://x.example/", "https://x.example/products/one", "https://x.example/a05"])
+        self.assertTrue(c["sitemap_ok"])
+
+
 class RenderTest(unittest.TestCase):
     def test_headline_follows_the_measurement(self):
         good, bad = scored(GOOD), scored(BAD)

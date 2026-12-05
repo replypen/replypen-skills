@@ -190,7 +190,9 @@ def types(o: dict) -> set[str]:
 # --- crawl ----------------------------------------------------------------------------------------------------------
 
 
-def crawl(base: str) -> dict:
+def crawl(base: str, sample: list[str] | None = None) -> dict:
+    """Home page + up to MAX_PAGES - 1 more: `sample` in the caller's order (e.g. pages linked from the menu first),
+    else the sitemap in its own order, else the home page's links. URLs are moved onto the host being scored."""
     base = base.rstrip("/")
     host = urlparse(base).netloc
     home = fetch(base + "/")
@@ -214,7 +216,7 @@ def crawl(base: str) -> dict:
                 else:
                     locs.append(loc)
     urls = [base + "/"]
-    candidates = [rebase(u, base) for u in locs] or [
+    candidates = [rebase(u, base) for u in (sample or locs)] or [
         urljoin(base + "/", h) for h in parse(home["body"]).links]
     for u in candidates:
         u = u.split("#")[0]
@@ -470,8 +472,9 @@ def weight_speed(c: dict) -> dict:
             "detail": f"{mb:.1f} MB, server antwoordt na {home['ttfb']:.2f}s"}
 
 
-def run_score(url: str, assume_indexable: bool, use_lh: bool, runs: int, city: str) -> dict:
-    return finish(crawl(url), assume_indexable, use_lh, runs, city)
+def run_score(url: str, assume_indexable: bool, use_lh: bool, runs: int, city: str,
+              sample: list[str] | None = None) -> dict:
+    return finish(crawl(url, sample), assume_indexable, use_lh, runs, city)
 
 
 def finish(c: dict, assume_indexable: bool, use_lh: bool, runs: int, city: str) -> dict:
