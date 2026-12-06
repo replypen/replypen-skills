@@ -31,6 +31,9 @@ live example: [site-demo-jeugdwerk](https://site-demo-jeugdwerk.kampadmin-sites.
 The includes read `cookies` (template: every `_data/*.yml` is global) or `site.data.cookies` (Jekyll-style sites):
 `{% assign ck = cookies | default: site.data.cookies %}`, so the same files work in both.
 
+ReplyPen's own visitor counter (`stats` in `_data/site.yml`, `rp_vid`/`rp_sid` under `analytics` in `full`
+mode) reads this consent through `ka:consent`: [stats.md](stats.md).
+
 ## Switching it on for a customer
 
 1. List their tools (GTM container contents, pixels, chat). Each gets a category, its cookies and its domains.
