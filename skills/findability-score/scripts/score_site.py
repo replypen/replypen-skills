@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,6 +32,9 @@ from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
 BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36 findability-score/1.0"
+# Some hosts drop a Python client that claims to be Chrome (TLS fingerprint ≠ UA; iserna.be 2026-12) while serving
+# crawlers fine: without a retry the whole old site scores "unreachable".
+PLAIN_UA = "findability-score/1.0"
 # User agents the big answer engines and search engines crawl with (robots.txt names + a realistic UA string).
 AI_FETCHERS = {
     "GPTBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)",
@@ -50,7 +55,15 @@ TIMEOUT = 20
 
 
 def fetch(url: str, ua: str = BROWSER_UA, method: str = "GET") -> dict:
-    """{'url' (after redirects), 'status' (0 = no answer), 'headers', 'body', 'bytes', 'ttfb'}; never raises."""
+    """{'url' (after redirects), 'status' (0 = no answer), 'headers', 'body', 'bytes', 'ttfb'}; never raises.
+    No answer to the browser UA → one retry as a plain client (see PLAIN_UA)."""
+    res = _fetch(url, ua, method)
+    if res["status"] == 0 and ua == BROWSER_UA and "not http(s)" not in res.get("error", ""):
+        res = _fetch(url, PLAIN_UA, method)
+    return res
+
+
+def _fetch(url: str, ua: str, method: str) -> dict:
     t0 = time.monotonic()
     try:
         if urlparse(url).scheme not in ("http", "https"):
@@ -88,7 +101,7 @@ class Page(HTMLParser):
         self.imgs: list[dict] = []
         self.links: list[str] = []
         self.ld: list[str] = []
-        self.summaries = 0
+        self.summaries: list[str] = []  # <summary> texts: an FAQ only when they are questions
         self.accordions = 0  # CMS accordion items (class accordion / faq-item): an FAQ without <details>
         self.text: list[str] = []
         self._stack: list[str] = []
@@ -117,11 +130,9 @@ class Page(HTMLParser):
         elif tag == "script" and "ld+json" in a.get("type", ""):
             self._ld = True
             self._buf = []
-        elif tag == "summary":
-            self.summaries += 1
         if re.search(r"(^|\s)(accordion|accordion-item|faq-item|faq-question)(\s|$)", a.get("class", "")):
             self.accordions += 1
-        if tag in ("title", "h1", "h2", "h3"):
+        if tag in ("title", "h1", "h2", "h3", "summary"):
             self._cap, self._buf = tag, []
             if tag == "h1":
                 self.h1 += 1
@@ -136,6 +147,8 @@ class Page(HTMLParser):
             txt = " ".join("".join(self._buf).split())
             if tag == "title":
                 self.title = txt
+            elif tag == "summary":
+                self.summaries.append(txt)
             else:
                 self.headings.append(txt)
             self._cap = None
@@ -399,7 +412,8 @@ def score_site(c: dict, assume_indexable: bool = False, city: str = "", speed: d
                   f"telefoon …{digits}" if digits else "geen telefoonnummer gevonden")
     res["contact_links"] = ((any(lnk.startswith("tel:") for lnk in home.links) +
                              any(lnk.startswith("mailto:") for p in pp for lnk in p.links)) / 2, "")
-    has_faq = any(p.summaries >= 3 or p.accordions >= 3 or sum(h.endswith("?") for h in p.headings) >= 3 for p in pp)
+    # "Lees meer" toggles (team bios) are <details> too: count only summaries that ask something.
+    has_faq = any(sum(t.endswith("?") for t in p.summaries) >= 3 or p.accordions >= 3 or sum(h.endswith("?") for h in p.headings) >= 3 for p in pp)
     res["faq"] = (1.0 if has_faq else 0.0, "")
     res["faq_schema"] = (1.0 if any("FAQPage" in types(o) for o in objs) else 0.0, "")
     res["depth"] = (frac(len(p.words) >= 200 for p in pp), f"gem. {sum(len(p.words) for p in pp) // max(len(pp), 1)} woorden")
@@ -409,7 +423,7 @@ def score_site(c: dict, assume_indexable: bool = False, city: str = "", speed: d
     first = (home.title + " " + " ".join(home.headings[:1]) + " " + " ".join(home.words[:120])).lower()
     res["place"] = (1.0 if city and city.lower() in first else 0.0, city)
     multi = any(len(p.hreflang) >= 2 for p in pp) or len({p.lang[:2] for p in pp if p.lang}) > 1 or any(
-        "/en" in urlparse(p["url"]).path for p in ok)
+        re.match(r"/en(/|$)", urlparse(p["url"]).path) for p in ok)  # not /endodontie
     if multi:
         linked = sum(1 for p in pp if len(p.hreflang) >= 2)
         res["hreflang"] = (linked / len(pp) if pp else 0.0, f"{linked}/{len(pp)}")
@@ -432,16 +446,28 @@ def totals(s: dict) -> dict:
             "parts": {k: v for k, v in parts.items() if v is not None}}
 
 
+def chrome_env() -> dict:
+    """Lighthouse finds an installed Chrome; on a WSL/Linux box without one, point it at Playwright's Chromium."""
+    env = dict(os.environ)
+    if not env.get("CHROME_PATH") and not any(shutil.which(n) for n in ("google-chrome", "chromium", "chromium-browser")):
+        bundled = sorted(Path.home().glob(".cache/ms-playwright/chromium-*/chrome-linux*/chrome"))
+        if bundled:
+            env["CHROME_PATH"] = str(bundled[-1])
+    return env
+
+
 def lighthouse(url: str, runs: int) -> dict | None:
     """Median mobile Lighthouse performance over `runs` runs (local Chrome, simulated 4G throttling)."""
-    got = []
+    got, env = [], chrome_env()
     for _ in range(runs):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "lh.json"
             cmd = ["pnpm", "dlx", "lighthouse@12.8.2", url, "--quiet", "--only-categories=performance",
                    "--output=json", f"--output-path={out}", "--chrome-flags=--headless=new --no-sandbox"]
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+                # cwd=d: on WSL chrome-launcher makes its profile dir from a Windows LOCALAPPDATA path,
+                # relative to the cwd (pnpm reads $PWD); here it lands in the temp dir instead of the caller's folder.
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=240, env={**env, "PWD": d}, cwd=d)
                 lh = json.loads(out.read_text())
                 got.append((float(lh["categories"]["performance"]["score"]),
                             lh["audits"]["largest-contentful-paint"]["numericValue"] / 1000,
