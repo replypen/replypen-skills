@@ -17,7 +17,9 @@ it wins. ReplyPen's chat agent reads only that `AGENTS.md`; it cannot build, you
 > **`main` is the live website.** Never commit a visitor-visible change on `main` or push it there,
 > whatever a global "push to main / no feature branches" habit says: branch → pull request → preview
 > → the site owner's OK on that preview → merge. Only tooling with a byte-identical `_site` (step 8)
-> may go straight to `main`.
+> may go straight to `main`. A maintenance service the owner signed up for may merge on a green build what
+> they would not notice (structured data, sitemap, alt text, page weight) and repairs of something objectively
+> broken (a dead link); a look, layout, menu, text or claim they would notice still waits for their OK.
 
 ## The loop
 
@@ -50,7 +52,7 @@ it wins. ReplyPen's chat agent reads only that `AGENTS.md`; it cannot build, you
    `gh pr checks --watch` until **Website deploy** passes (the workflow's deploy job; `name` in
    `wrangler.jsonc` is the worker).
    Preview URL: printed in the deploy job's log (`https://<branch>-<worker>.<subdomain>.workers.dev`). Check it too.
-10. **Stop at the preview.** Report the preview URL and ask. Merge (`gh pr merge --squash
+10. **Stop at the preview** (except the maintenance case above). Report the preview URL and ask. Merge (`gh pr merge --squash
     --delete-branch`) only after the site owner's OK on that preview (a green build is not approval),
     then confirm the change on the live URL.
 
