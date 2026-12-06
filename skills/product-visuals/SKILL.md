@@ -53,8 +53,11 @@ The site's `AGENTS.md` names where its fragments, product CSS and images live; t
 
 - A visual teaches a click: the highlighted control and the resulting state must match the real product. When the
   product changes a label, change the fragment and re-render every image made from it (the file names say which).
-- Keep a tour to 3-6 steps of one task; no autoplay, no simulated typing. Phones: the stage must still read at 390 px
-  (hide secondary panes with a container query in the product CSS, as the mock is decorative and `inert`).
+- Keep a tour to 3-6 steps of one task; no autoplay, no simulated typing.
+- Set `data-pv-width` on the root to the mock's design width: the image renders at it and `pv.js` zooms the tour to
+  the column, so a tour keeps the screenshot's shape instead of reflowing into a squeezed square. Pick it so text
+  stays legible at the site's column width (960 in a 720 px column ≈ 10.5 px text). Stages up to 640 px reflow at
+  real size: hide secondary panes there with `@container (max-width: 640px)` in the product CSS (it must read at 390 px).
 - No real logos or trademarks of other products in the chrome; draw a generic window.
 - A chat agent without a browser can edit fragments and run `render.py check`; whoever previews the change renders
   the images and looks at them before publishing.

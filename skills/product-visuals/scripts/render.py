@@ -15,7 +15,7 @@ SRC is a fragment (no <html>): it is wrapped in a white harness page that loads 
 and the stylesheets named in the root element's data-pv-css="/assets/a.css /assets/b.css". Absolute URLs resolve
 against --static DIR (repeatable; default: the current directory), so a site's own CSS, fonts and images load
 like on the site. A full document (<html>) is served as-is. Viewport width: --width, else the root's
-data-pv-width, else 1200. Scale 2 by default (crisp text); --max-width caps the output pixels.
+data-pv-width plus the harness margins (the stage is then exactly the mock's design width), else 1200. Scale 2 by default (crisp text); --max-width caps the output pixels.
 """
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ import threading
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
+HARNESS_MARGIN = 2 * 24 + 2  # harness body padding + stage border, so a data-pv-width mock renders at zoom 1
 
 
 def load(src: Path) -> tuple[str, bool]:
@@ -97,8 +98,9 @@ def render(args) -> int:
     from playwright.sync_api import sync_playwright
 
     src = Path(args.src).resolve()
-    text, _ = load(src)
-    width = args.width or int(root_attr(text, "data-pv-width") or 1200)
+    text, full = load(src)
+    design = root_attr(text, "data-pv-width")
+    width = args.width or (int(design) + (0 if full else HARNESS_MARGIN) if design else 1200)
     steps = list(range(1, step_count(text) + 1)) if args.all_steps else [args.step]
     if args.all_steps and not steps:
         sys.exit("--all-steps: no <ol class=\"pv-steps\"> items in the source")
