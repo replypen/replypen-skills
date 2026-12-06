@@ -14,8 +14,8 @@ monthly findability report shows it. Files: [assets/stats/](../assets/stats/) (a
 
 | Mode | Before consent | After `analytics` consent | Banner |
 |---|---|---|---|
-| `off` (template default) | nothing | nothing | no |
-| `baseline` | pageview + visible time, no cookie, no id | same | not for this |
+| `off` | nothing | nothing | no |
+| `baseline` (template default) | pageview + visible time, no cookie, no id | same | not for this |
 | `full` | as baseline | + `rp_vid` (13 months) and `rp_sid` (30 min): users, sessions, bounce | required |
 | `consent` | nothing | pageview + visible time | required |
 
@@ -28,6 +28,7 @@ monthly findability report shows it. Files: [assets/stats/](../assets/stats/) (a
 |---|---|
 | `assets/pulse.js` | Beacons `view` on load (once visible) and `leave` with visible ms on hide (≤ 30 min per pageview) to `stats_endpoint`. Sends nothing under Global Privacy Control / Do Not Track, in automation, or off the host in `url` (previews, localhost). Reads consent from `window.kaConsent` / `ka:consent` ([consent.md](consent.md)); in `full`, accepting on a page whose view already went out sends one `consent` event with the ids (a consented twin, not a second view). Test: `node --test skills/website-dev/assets/stats/pulse.test.mjs`. |
 | `_includes/stats.html` | In `<head>` **after** `consent.html`: renders nothing unless `stats` is `baseline`, `full` or `consent`. The beacon carries the page's build-time permalink (`page.url`), never the address bar, query or fragment; front matter `stats_path` overrides it (`404.html`: `stats_path: /404`). Another generator (Astro, Jekyll): pass its permalink the same way. |
+| `_includes/stats-notice.html` | On `/cookies`: the privacy text below for the active mode (template only). |
 | `_data/site.yml` | `stats` and `stats_endpoint: "https://e.replypen.com/v1/<project>[/<tenant>]"` (kickstart fills it). |
 | `_headers` | CSP `connect-src 'self' https://e.replypen.com`. |
 
@@ -45,7 +46,10 @@ Accepted residuals: a referrer that is a person's own domain (`janpeeters.be`: a
 can write a path- or tag-shaped string (say a letter-prefixed number), never what a real visitor typed, because
 real pages send their build-time permalink.
 
-## Privacy text (add to the site's privacy or cookie page when switching on)
+## Privacy text (the site's privacy or cookie page, whenever `stats` is on)
+
+The template's `/cookies` page renders the nl text by itself (`_includes/stats-notice.html`, mode-aware); a
+separate privacy page, another language or another generator gets it by hand:
 
 - nl: "We tellen bezoeken aan deze site: welke pagina's, hoe lang, via welke weg, uit welk land en welke regio, op welk soort toestel. We plaatsen daarvoor geen cookies en bewaren geen IP-adres: de cijfers zijn enkel totalen. ReplyPen verwerkt ze voor ons in de EU. Niet meegeteld worden? Zet Global Privacy Control of Do Not Track aan in je browser."
 - en: "We count visits to this site: which pages, for how long, how visitors arrive, from which country and region, on what kind of device. We set no cookies and keep no IP address: the figures are totals only. ReplyPen processes them for us in the EU. Prefer not to be counted? Turn on Global Privacy Control or Do Not Track in your browser."
