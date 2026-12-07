@@ -73,6 +73,10 @@ New pages never need this: their alt is written with the page. For a backlog:
    with the image open; a wrong fact or the wrong element described sends the batch back.
    Known misses to check: Sol calls customer logos on a map or wall decorative (they need the name);
    Sonnet now and then answers in the wrong language on a page in a third language.
+   **Photos of people on a customer's site** (children at camps, patients, staff): sending them to another provider
+   needs that site's OK, and Auto mode blocks it. Then the agent's own model writes them with every image open
+   and rereads 10% itself; no other-family reviewer.
+   A page a generator writes (a daily job, a CMS sync): fix the alts in the generator or its data, not in the output.
 4. Write the alts into the sources (Markdown, YAML, templates), build, lint, and land per the site's release rule
    (alt text is a change a visitor does not notice: [SKILL.md](../SKILL.md) § maintenance).
 
