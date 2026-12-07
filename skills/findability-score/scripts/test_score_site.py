@@ -55,6 +55,14 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(live["checks"]["indexable"]["score"], 1.0)
         self.assertEqual(live["checks"]["robots"]["score"], 1.0)
 
+    def test_dutch_path_starting_with_en_is_not_a_second_language(self):
+        one = BAD.replace("<html>", '<html lang="nl">')
+        crawl = crawl_of(one)
+        crawl["pages"].append({**crawl["pages"][0], "url": "https://x.example/endodontie/"})
+        self.assertNotIn("hreflang", s.score_site(crawl)["checks"])
+        crawl["pages"].append({**crawl["pages"][0], "url": "https://x.example/en/"})
+        self.assertIn("hreflang", s.score_site(crawl)["checks"])
+
     def test_robots_blocking_one_ai_bot_costs_points(self):
         blocked = scored(GOOD, robots="User-agent: GPTBot\nDisallow: /")
         self.assertLess(blocked["checks"]["robots"]["score"], 1.0)

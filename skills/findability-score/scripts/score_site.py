@@ -29,7 +29,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
-BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36 findability-score/1.0"
+# A current Safari string: SiteGround-style bot filters drop an outdated "Chrome/131" one (a SiteGround site scored 10/100 instead of 81, 2026-12)
+BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15 findability-score/1.0"
 # User agents the big answer engines and search engines crawl with (robots.txt names + a realistic UA string).
 AI_FETCHERS = {
     "GPTBot": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)",
@@ -409,7 +410,7 @@ def score_site(c: dict, assume_indexable: bool = False, city: str = "", speed: d
     first = (home.title + " " + " ".join(home.headings[:1]) + " " + " ".join(home.words[:120])).lower()
     res["place"] = (1.0 if city and city.lower() in first else 0.0, city)
     multi = any(len(p.hreflang) >= 2 for p in pp) or len({p.lang[:2] for p in pp if p.lang}) > 1 or any(
-        "/en" in urlparse(p["url"]).path for p in ok)
+        re.match(r"/en(/|$)", urlparse(p["url"]).path) for p in ok)  # not /endodontie/
     if multi:
         linked = sum(1 for p in pp if len(p.hreflang) >= 2)
         res["hreflang"] = (linked / len(pp) if pp else 0.0, f"{linked}/{len(pp)}")
