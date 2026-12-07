@@ -16,7 +16,7 @@ kickstart), apply all of it before the first preview.
 | Headings | One `h1` naming the topic (the layout may supply it). Each heading says what follows ("Prijs en inschrijven", not "Meer info"). |
 | First lines | What, for whom, where, when, price, how to book, in the first paragraph, as real text. |
 | Real text | Headings, prices and dates live in the HTML, never only inside an image. |
-| Alt text | Every image: what it shows, in the page's language, ≤ 125 chars; decorative `alt=""`. |
+| Alt text | Every image: what it shows, in the page's language, ≤ 125 chars; decorative `alt=""`. Which alt for which image, lint and backfill: [alt-text.md](alt-text.md). |
 | Links | Link text says where it goes; prose links to the site's own page on that topic; every page reachable from the menu or a related page. |
 | One fact, one value | Facts live once in the data file (`_data/site.yml`) and render everywhere; a contradiction makes engines drop the fact. |
 | Address (URL) | Short lowercase slug of real words. Changing an existing URL only with a redirect. |

@@ -61,7 +61,7 @@ it wins. ReplyPen's chat agent reads only that `AGENTS.md`; it cannot build, you
 <!-- Mirrors the Rules of ReplyPen's chat skill `skills/website/SKILL.md` (repo replypen/replypen): change one, align the other. -->
 
 - **Never invent facts:** hours, prices, names, phone numbers, quotes, figures. Missing value: ask.
-- Search + AI answers on every page you build or touch (all of it on a new site): [references/seo-geo.md](references/seo-geo.md).
+- Search + AI answers on every page you build or touch (all of it on a new site): [references/seo-geo.md](references/seo-geo.md); every image gets its alt in the same edit: [references/alt-text.md](references/alt-text.md).
 - Copy is the customer's: keep its language, tone and wording; no new marketing claims.
 - Facts live in `_data/site.yml` (or what AGENTS.md names), never hardcoded in a page.
 - Minimal diffs: reuse existing classes, no inline styles or scripts (the CSP blocks them), no
