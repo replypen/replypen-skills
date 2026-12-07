@@ -77,8 +77,9 @@ New pages never need this: their alt is written with the page. For a backlog:
    needs that site's OK, and Auto mode blocks it. Then the agent's own model writes them with every image open
    and rereads 10% itself; no other-family reviewer.
    A page a generator writes (a daily job, a CMS sync): fix the alts in the generator or its data, not in the output.
-4. Write the alts into the sources (Markdown, YAML, templates), build, lint, and land per the site's release rule
-   (alt text is a change a visitor does not notice: [SKILL.md](../SKILL.md) § maintenance).
+4. Write the alts into the sources (Markdown, YAML, templates), build, lint, and **merge on a green build**: an
+   alt-text-only pull request needs no owner OK on the preview, also where the site asks one for every change and
+   where a lightbox shows the alt as a caption (owner decision 2026-12; [SKILL.md](../SKILL.md) § maintenance).
 
 <details><summary>Eval behind the model choice (2026-12, 29 images, 13 sites)</summary>
 
