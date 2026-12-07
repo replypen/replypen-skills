@@ -80,6 +80,9 @@ it wins. ReplyPen's chat agent reads only that `AGENTS.md`; it cannot build, you
 
 ## Gotchas
 
+- Preview asks for a password: the site is gated ([references/password-gate.md](references/password-gate.md));
+  the password is in `.github/workflows/site-access.json`. Gate on/off only with `scripts/site_gate.py`.
+
 - Cloudflare Turnstile (the form's bot check) never issues a token in headless Chromium: bot
   detection, not a bug. A disabled send button there is expected; check the widget in a real browser.
 - `check_page.py` checks the first 30 images and 30 root-relative links per page, not relative links,
