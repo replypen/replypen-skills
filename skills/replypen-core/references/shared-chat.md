@@ -6,10 +6,9 @@ and the conversation as the evidence.
 
 ## Read
 
-1. `rp run session '<share URL>'` per link: no login, the link is the credential. It writes
-   `.replypen/debug/session-<id>.md` (transcript, then each run with its `rp run debug` command).
-   Without `rp`: `curl -s 'https://app.replypen.com/s/<token>.md'` (drop any `?lang=`; a bounded
-   overview whose notes name the full transcript and runs).
+1. `rp run inspect '<share URL>'` per link: no login, the link is the credential. Never open the page.
+   stdout names `project` (and `tenant`) first, then `index`: read that file first (runs with their
+   `rp run debug` commands, a bounded overview); `full` has every message.
 2. Find the turn the words point at. Unclear which one, or what "differently" means: ask once,
    naming the turn you think it is.
 3. For that turn's run, follow [run-investigation.md](run-investigation.md): what the agent read,
