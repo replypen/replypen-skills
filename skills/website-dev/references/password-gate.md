@@ -33,6 +33,11 @@ commit it checks and sends it on its readiness check and screenshots. Both files
 Then commit on a branch, push over SSH (a token without `workflow` scope cannot push `.github/workflows/`),
 check the preview: anonymous `/` → 401, `/replypen-revision.json` → 200, `curl -u x:<pw>` → the page.
 
+Upgraded from the old `SITE_PASSWORD` secret? Once `main` deploys green, delete the leftover Worker secret
+(`wrangler secret delete SITE_PASSWORD --name <worker>`, with the account's Workers-write token): dead
+weight that only confuses which copy counts. Safe: the delete redeploys the current code, and an old-gate
+branch without the secret answers 503, never open. It touches a live site, so it needs the site owner's go.
+
 ## Limits (accepted)
 
 - A deploy carries the password of its own commit: an older branch preview keeps the old one until it
