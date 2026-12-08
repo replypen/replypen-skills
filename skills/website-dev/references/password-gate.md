@@ -13,8 +13,8 @@ flowchart LR
 
 ## One source of truth
 
-The password lives **only** in `.github/workflows/site-access.json` (`{"password": "…"}`) in the private
-site repo. `site-gate.js` imports it, so wrangler bundles it into the live deploy and every branch preview:
+The password lives **only** in `.github/workflows/site-access.json` (`{"_why": "<link here>", "password": "…"}`)
+in the private site repo; `_why` tells a reader the hard-coded password is deliberate. `site-gate.js` imports it, so wrangler bundles it into the live deploy and every branch preview:
 no Cloudflare secrets, no per-preview step, nothing on a laptop. ReplyPen reads the same file at the
 commit it checks and sends it on its readiness check and screenshots. Both files sit in
 `.github/workflows/`, which the chat agent cannot edit, so a chat edit never opens the gate.

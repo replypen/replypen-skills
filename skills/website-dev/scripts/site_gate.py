@@ -18,6 +18,8 @@ import urllib.parse
 
 GATE = ".github/workflows/site-gate.js"
 ACCESS = ".github/workflows/site-access.json"
+DOC = "https://github.com/replypen/replypen-skills/blob/main/skills/website-dev/references/password-gate.md"
+WHY = f"Deliberately in git: a low-stakes preview password, not access control. Why and how: {DOC}"
 NOTE_START = "- **Password gate** (site not public yet)"
 NOTE = (
     f"{NOTE_START}: `{GATE}` runs before the assets (`main` in `wrangler.jsonc`).\n"
@@ -76,7 +78,7 @@ def gate_on(root: pathlib.Path, password: str | None) -> None:
             raise SystemExit("wrangler.jsonc: assets block not found once; nothing changed")
         w = w.replace(ASSETS_OPEN, ASSETS_GATED)
 
-    (root / ACCESS).write_text(json.dumps({"password": pw}, indent=2) + "\n")
+    (root / ACCESS).write_text(json.dumps({"_why": WHY, "password": pw}, indent=2) + "\n")
     shutil.copyfile(pathlib.Path(__file__).with_name("site-gate.js"), root / GATE)
     deploy.write_text(d)
     wr.write_text(w.replace(ASSETS_GATED, WRANGLER_KEYS + ASSETS_GATED, 1))

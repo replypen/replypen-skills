@@ -5,7 +5,8 @@
 //
 // Password = site-access.json next to this file: the one source of truth, bundled into every deploy and branch
 // preview, read by ReplyPen for its checks and screenshots. Low stakes by design (keeps bots out, makes an
-// unfinished site feel private): fine in the private repo, never reused elsewhere.
+// unfinished site feel private): fine in the private repo, never reused elsewhere. Why and how:
+// https://github.com/replypen/replypen-skills/blob/main/skills/website-dev/references/password-gate.md
 // Two ways in: the browser's password prompt (any username), or a link with ?toegang=<password>, which sets a cookie
 // and redirects to the clean URL (one link in a proposal mail, no prompt). No password → closed, never open.
 import access from "./site-access.json";
