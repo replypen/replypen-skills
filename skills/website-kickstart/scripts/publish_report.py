@@ -117,6 +117,13 @@ def into(report: Path, dst: Path, page_file: Path | None) -> int:
     root = site_root(dst.parent)
     if root:
         add_credit(tmp / "index.html", root)
+        # its own files by absolute path: a site that drops trailing slashes serves /a/b/ as /a/b, where "img/x"
+        # would resolve to /a/img/x
+        prefix = "/" + dst.relative_to(root).as_posix().strip("/") + "/"
+        page = (tmp / "index.html").read_text()
+        page = re.sub(r'\b(src|href)="(?![a-z]+:|/|#)([^"]+)"',
+                      lambda m: f'{m.group(1)}="{prefix}{m.group(2)}"' if (tmp / m.group(2)).exists() else m.group(0), page)
+        (tmp / "index.html").write_text(page)
     shutil.rmtree(dst, ignore_errors=True)
     tmp.rename(dst)
     return count

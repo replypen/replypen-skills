@@ -69,6 +69,8 @@ def test_publish_report_builds_a_noindex_page_with_webp_images(tmp_path):
     out = site / "voorstellen" / "voor-na"
     page = (out / "index.html").read_text()
     assert sorted(p.name for p in out.iterdir()) == ["img", "index.html", "report.js"]
+    # its own files by absolute path (a site may serve /voorstellen/voor-na/ as /voorstellen/voor-na)
+    assert 'src="/voorstellen/voor-na/img/before-1-hero.webp"' in page and 'src="/voorstellen/voor-na/report.js"' in page
     assert '<div class="made-by">x</div>' in page and "comment" not in page and 'href="/assets/made-by.css"' in page
     single = tmp_path / "score.html"
     single.write_text('<!doctype html><meta charset="utf-8"><p>81 → 99</p>')
