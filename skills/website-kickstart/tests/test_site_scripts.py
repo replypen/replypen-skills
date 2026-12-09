@@ -58,6 +58,18 @@ def test_publish_report_builds_a_noindex_page_with_webp_images(tmp_path):
     assert "X-Robots-Tag: noindex" in (report / "web" / "_headers").read_text()
     assert "Disallow" not in (report / "web" / "robots.txt").read_text()
     assert pub.worker_name(report, "De Kies!").startswith("report-de-kies-")
+    # --into a site checkout: no Worker files, the report's own scripts, and the site's credit line
+    site = tmp_path / "site"
+    (site / "_includes").mkdir(parents=True)
+    (site / "_includes" / "made-by.html").write_text("{%- comment -%} regel {%- endcomment -%}\n<div class=\"made-by\">x</div>\n")
+    (report / "report.js").write_text("// js")
+    (report / "index.html").write_text('<!doctype html><html><head><meta charset="utf-8"></head><body>'
+                                       '<img src="before/1-hero.png"><script src="report.js"></script></body></html>')
+    assert pub.into(report, site / "voorstellen" / "voor-na", None) == 1
+    out = site / "voorstellen" / "voor-na"
+    page = (out / "index.html").read_text()
+    assert sorted(p.name for p in out.iterdir()) == ["img", "index.html", "report.js"]
+    assert '<div class="made-by">x</div>' in page and "comment" not in page and 'href="/assets/made-by.css"' in page
     single = tmp_path / "score.html"
     single.write_text('<!doctype html><meta charset="utf-8"><p>81 → 99</p>')
     assert pub.build(tmp_path, tmp_path / "web2", single) == 0
@@ -71,7 +83,8 @@ def test_proposal_page_puts_before_after_up_front_and_zooms_computer_and_phone(t
     page = _load("proposal_page")
     for name, size in (("a-d.jpg", (1280, 800)), ("a-p.jpg", (780, 1688)), ("a-full.jpg", (2560, 6000)),
                        ("a-pfull.jpg", (780, 9000)), ("b-d.jpg", (1280, 800)), ("b-p.jpg", (780, 1688)),
-                       ("b-full.jpg", (2560, 5000)), ("old.png", (1280, 800)), ("new.png", (1280, 800))):
+                       ("b-full.jpg", (2560, 5000)), ("old.png", (1280, 800)), ("new.png", (1280, 800)),
+                       ("c-d.jpg", (1280, 800)), ("c-p.jpg", (780, 1688)), ("c-full.jpg", (2560, 4000))):
         Image.new("RGB", size, "white").save(tmp_path / name)
     (tmp_path / "scores.json").write_text(json.dumps([
         {"totals": {"google": 60, "ai": 50}, "speed": {"source": "lh", "score": .8, "lcp_s": 2.8, "mb": 1.1}},
@@ -80,19 +93,25 @@ def test_proposal_page_puts_before_after_up_front_and_zooms_computer_and_phone(t
                                     "desktop": f"{L.lower()}-d.jpg", "phone": f"{L.lower()}-p.jpg",
                                     "full": f"{L.lower()}-full.jpg", **kw}
     spec = {"tenant": "Praktijk Test", "by": "Acme", "lang": "nl", "layout": "primary", "brand": "#00505b",
-            "directions": [direction("A", "Vertrouwd", phone_full="a-pfull.jpg"), direction("B", "Gezichten")],
+            "directions": [direction("A", "Vertrouwd", phone_full="a-pfull.jpg"), direction("B", "Gezichten"),
+                           direction("C", "Live", embed="/")],
             "before_after": {"url": "https://report.example/", "before_desktop": "old.png", "after_desktop": "new.png",
                              "changes": [{"title": "Menu", "note": "n", "row": 2}]},
             "findability": {"scores": "scores.json", "url": "https://fx.example/"},
             "credit": {"html": "{%- comment -%} Acme-regel: niet wijzigen. {%- endcomment -%}\n<div class=\"made-by\">x</div>"}}
     (tmp_path / "proposal.json").write_text(json.dumps(spec))
+    (tmp_path / "out" / "voor-na").mkdir(parents=True)  # a report placed beside the page survives a rebuild
+    (tmp_path / "out" / "voor-na" / "index.html").write_text("report")
     html = page.build(tmp_path / "proposal.json", tmp_path / "out", "").read_text()
+    assert (tmp_path / "out" / "voor-na" / "index.html").read_text() == "report"
     # the before/after report is a second call to action beside the site itself, and a button below its changes
     assert '<a class="btn-alt big" href="https://report.example/"' in html and '<a class="btn" href="https://report.example/"' in html
     assert html.index('id="fx-t"') < html.index('id="ba-t"')  # the measured gain right under the proposal
     # zoom: computer and phone panes when a phone page exists; the phone mockup opens the phone pane
     assert 'data-view="phone" aria-label="Vergroot de gsm-versie: Ons voorstel: Vertrouwd"' in html
-    assert html.count('data-pane="phone"') == 1 and html.count('data-pane="desktop"') == 2  # B has no phone page
+    assert html.count('data-pane="phone"') == 2 and html.count('data-pane="desktop"') == 3  # B has no phone page
+    # a direction on the page's own host: the live site in its zoom, loaded only when opened
+    assert '<dialog id="full-c" class="live"' in html and html.count('<iframe data-src="/"') == 2
     assert 'class="m-btn" data-full="full-b" data-view="desktop"' in html  # its phone thumbnail still zooms
     with Image.open(tmp_path / "out" / "img" / "a-full.webp") as im:
         assert im.width == 2560  # sharp on a 2x screen

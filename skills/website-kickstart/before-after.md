@@ -68,15 +68,18 @@ section of the report's `README.md`): keep row numbers stable, or regenerate the
 
 - **Owner of the account** first, with the Loom (old vs new side by side is its first scene).
 - **The tenant** gets a **link**, not a file (opening a downloaded HTML file is a hurdle for a non-technical owner),
-  once the owner agrees, next to the findability report. It shows only the tenant's own public site:
+  once the owner agrees, next to the findability report. With a proposal page (`/voorstellen`, behind the site's
+  password gate) both reports live beside it: one host, one password, links both ways:
   ```bash
-  uv run $KIT/scripts/publish_report.py <report dir> --fleet $FLEET --org $ORG --slug $T   # prints the address
+  uv run $KIT/scripts/publish_report.py <report dir> --fleet $FLEET --org $ORG --slug $T --into <site>/voorstellen/voor-na
+  uv run $KIT/scripts/publish_report.py <page>.html --fleet $FLEET --org $ORG --slug $T-vindbaarheid --into <site>/voorstellen/vindbaarheid
   ```
-  An unlisted, noindex Worker on the company's sites account (`report-$T-<random>.$SUB.workers.dev`), images as
-  separate lazy-loaded WebP (a phone shows the first rows at once). A republish keeps the address
-  (`published.json` in the report dir); `--teardown` takes it down. `before-after.html` stays the offline copy.
-  The findability page goes the same way (`publish_report.py <page>.html --slug $T-vindbaarheid`): the mail
-  carries links, no HTML attachments.
+  then commit them with the proposal page (branch → PR). The pages get the site's credit line; `proposal_page.py`
+  keeps these sub-folders when it rebuilds. Images are separate lazy-loaded WebP (a phone shows the first rows at once).
+  No proposal page yet: without `--into` it goes to an unlisted noindex Worker (`report-$T-<random>.$SUB.workers.dev`,
+  same address on republish via `published.json`, `--teardown` takes it down). An address already sent moves with
+  `--redirect https://site-$T.$SUB.workers.dev/voorstellen/voor-na/` (a 301; the reader then passes the gate).
+  `before-after.html` stays the offline copy; the mail carries links, no HTML attachments.
 - Working files (scenes, shots) stay with the proposal (owner's machine or the company's shared drive), not in the
   site repo and not in public material. `compact.html` renders inline in chat for a quick review.
 

@@ -27,7 +27,10 @@ proposal.json (paths relative to the file):
   "directions": [{"letter": "A", "name": "Vertrouwd", "url": "https://…", "pitch": "…", "origin": "…",
                   "plus": ["…"], "minus": ["…"], "desktop": "a-desktop.jpg", "phone": "a-phone.jpg",
                   "full": "a-desktop-full.jpg",          # whole page, computer (2560 px wide = sharp at 2x)
-                  "phone_full": "a-phone-full.jpg"}],    # optional: whole page, phone; the zoom gets Computer | Gsm
+                  "phone_full": "a-phone-full.jpg",      # optional: whole page, phone; the zoom gets Computer | Gsm
+                  "embed": "/"}],                         # optional: this direction is served on the page's own host
+                                  # at that path: the zoom shows the live site (computer width scaled to fit, phone width)
+                                  # instead of screenshots. Needs the site's CSP to allow same-origin framing.
   "before_after": {"url": "https://…", "before_desktop": "…png", "after_desktop": "…png", "old_label": "molaar.be",
                    "note": "…",                                  # optional: under the home pair (what stayed the same)
                    "changes": [{"title": "…", "note": "…", "row": 2}],   # optional: first 4 shown; row = the report's
@@ -259,8 +262,10 @@ def shots(d: dict, imgs: Images, t: dict, title: str, eager: bool = False) -> tu
         return f'<div class="shots"><img class="d" src="{desk}" alt="{desk_alt}"{lazy} width="1280" height="800">{phone_img}</div>', ""
     # two buttons side by side in one frame (never one inside the other): the computer, and the phone over its corner
     zoom = f'<span class="zoom" aria-hidden="true">{ZOOM}{e(t["zoom"])}</span>'
-    phone_btn = (f'<button type="button" class="m-btn" data-full="{did}" data-view="{"phone" if pfull else "desktop"}" '
-                 f'aria-label="{e(t["zoom_phone"] if pfull else t["zoom"])}: {e(title)}">{phone_img}</button>' if phone else "")
+    embed = d.get("embed")
+    has_phone = bool(pfull or embed)
+    phone_btn = (f'<button type="button" class="m-btn" data-full="{did}" data-view="{"phone" if has_phone else "desktop"}" '
+                 f'aria-label="{e(t["zoom_phone"] if has_phone else t["zoom"])}: {e(title)}">{phone_img}</button>' if phone else "")
     pic = f"""<div class="shots"><button type="button" class="d-btn" data-full="{did}" data-view="desktop" aria-label="{e(t["zoom"])}: {e(title)}">
   <img class="d" src="{desk}" alt="{desk_alt}"{lazy} width="1280" height="800">{zoom}</button>
   {phone_btn}
@@ -269,15 +274,21 @@ def shots(d: dict, imgs: Images, t: dict, title: str, eager: bool = False) -> tu
     panes = (f'<div class="scroll" data-pane="desktop" tabindex="0" aria-label="{desk_alt}">'
              f'<img src="{full}" alt="{desk_alt}" loading="lazy" width="{w}" height="{h}"></div>')
     toggle = ""
-    if pfull:
+    phone_alt = e(t['ba_img_new'].format(where=t['ba_home'], device=t['dev_phone']))
+    if embed:  # the live site: sharp, scrollable, clickable; loaded only when the zoom opens (proposal.js)
+        panes = (f'<div class="scroll live" data-pane="desktop" data-w="1280"><iframe data-src="{e(embed)}" '
+                 f'title="{desk_alt}"></iframe></div>'
+                 f'<div class="scroll live phone" data-pane="phone" data-w="390" hidden><iframe data-src="{e(embed)}" '
+                 f'title="{phone_alt}"></iframe></div>')
+    elif pfull:
         pw, ph = (round(v / 2) for v in pfull_size)
-        phone_alt = e(t['ba_img_new'].format(where=t['ba_home'], device=t['dev_phone']))
         panes += (f'<div class="scroll phone" data-pane="phone" tabindex="0" aria-label="{phone_alt}" hidden>'
                   f'<img src="{pfull}" alt="{phone_alt}" loading="lazy" width="{pw}" height="{ph}"></div>')
+    if has_phone:
         toggle = (f'<span class="views" role="group"><button type="button" data-view="desktop" aria-pressed="true">'
                   f'{e(t["view_desktop"])}</button><button type="button" data-view="phone" aria-pressed="false">'
                   f'{e(t["view_phone"])}</button></span>')
-    dialog = f"""<dialog id="{did}" aria-label="{e(title)}">
+    dialog = f"""<dialog id="{did}"{' class="live"' if embed else ''} aria-label="{e(title)}">
   <div class="bar"><span>{e(title)}</span>{toggle}<span class="bar-r">{ext(d['url'], t['open_short'], t, 'btn sm-btn')}<button type="button" class="close">{e(t['close'])}</button></span></div>
   {panes}
 </dialog>"""
@@ -584,6 +595,10 @@ dialog .close{font:inherit;border:1px solid var(--edge);background:#fff;border-r
 dialog .scroll{overflow:auto;flex:1 1 auto;min-height:0}  /* the rest of the dialog, however tall its bar wraps */
 dialog .scroll.phone{background:var(--tint);padding:16px}
 dialog .scroll.phone img{width:390px;max-width:100%%;margin:0 auto;border-radius:22px;border:3px solid #1c2430}
+dialog.live{height:92vh}
+dialog .scroll.live{overflow:hidden}
+dialog .scroll.live iframe{display:block;border:0;background:#fff;transform-origin:0 0}
+dialog .scroll.live.phone iframe{margin:0 auto;border-radius:22px;outline:3px solid #1c2430}
 dialog .views{display:inline-flex;padding:3px;border:1px solid var(--line);border-radius:999px;background:var(--tint)}
 dialog .views button{font:inherit;font-size:15px;font-weight:650;border:0;background:transparent;color:var(--soft);border-radius:999px;padding:6px 14px;min-height:36px;cursor:pointer}
 dialog .views [aria-pressed="true"]{background:var(--brand);color:#fff}
@@ -609,7 +624,9 @@ footer{color:var(--soft);font-size:14px;padding:48px 0 40px;border-top:1px solid
 """
 
 JS = """
-const pane=(d,v)=>{d.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==v);d.querySelectorAll('.views [data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)))};
+const fit=p=>{const f=p.querySelector('iframe');if(!f||p.hidden)return;if(!f.src)f.src=f.dataset.src;const w=+p.dataset.w,s=Math.min(1,(p.clientWidth-(w<600?32:0))/w);f.style.width=w+'px';f.style.height=(p.clientHeight-(w<600?32:0))/s+'px';f.style.transform=s<1?'scale('+s+')':''};
+const pane=(d,v)=>{d.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==v);d.querySelectorAll('.views [data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)));requestAnimationFrame(()=>d.querySelectorAll('.live[data-pane]').forEach(fit))};
+addEventListener('resize',()=>document.querySelectorAll('dialog[open] .live[data-pane]').forEach(fit));
 document.querySelectorAll('[data-full]').forEach(b=>b.addEventListener('click',()=>{const d=document.getElementById(b.dataset.full);if(!d)return;pane(d,d.querySelector('[data-pane="'+b.dataset.view+'"]')?b.dataset.view:'desktop');d.showModal()}));
 document.querySelectorAll('dialog .views [data-view]').forEach(b=>b.addEventListener('click',()=>pane(b.closest('dialog'),b.dataset.view)));
 document.querySelectorAll('dialog').forEach(d=>{d.addEventListener('click',e=>{if(e.target===d)d.close()});d.querySelector('.close').addEventListener('click',()=>d.close())});
@@ -709,6 +726,9 @@ def build(spec_path: Path, out: Path, url_base: str | None = None) -> Path:
 """
     (out / "index.html").write_text(page)
     (out / "proposal.js").write_text(JS.strip() + "\n")  # a file, not inline: sites run a CSP without 'unsafe-inline'
+    for kept in (final.iterdir() if final.is_dir() else []):  # sub-pages placed beside it (voor-na/, vindbaarheid/)
+        if kept.is_dir() and not (out / kept.name).exists():
+            kept.rename(out / kept.name)
     shutil.rmtree(final, ignore_errors=True)
     out.rename(final)
     return final / "index.html"
