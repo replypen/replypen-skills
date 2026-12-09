@@ -30,7 +30,7 @@ it wins. ReplyPen's chat agent reads only that `AGENTS.md`; it cannot build, you
 3. **Edit** the smallest change that does the ask. Choosing a look? Browse the [optional design references](references/design.md). A site-wide behaviour (links, images, scripts): owner and
    mechanism in [references/site-behaviour.md](references/site-behaviour.md) (build time before runtime JS; data
    from an API: build-time snapshot or runtime fetch; a nav dropdown without a framework).
-   A map with pins plus a place search box (Mapbox: account, public token, Geocoding v6 settings):
+   Any map (a static "where are we" image in the site colours, pins, a place search; Mapbox account, token, CSP):
    [references/mapbox.md](references/mapbox.md). A search box (local index, or tuned from logged searches):
    [references/search.md](references/search.md). Cookies, analytics, GTM or a pixel: [references/consent.md](references/consent.md). Visitor statistics without GA (`stats` switch): [references/stats.md](references/stats.md). Carousel, lightbox, menus or a JS library/CDN: [references/interactions.md](references/interactions.md). More than one language: [references/multilingual.md](references/multilingual.md). A screenshot or click-through tour of a software product: skill `product-visuals`.
 4. **Build = the CI gate:** `bash build.sh`, the exact command the `Website build` job runs (site tests
