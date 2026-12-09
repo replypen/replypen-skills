@@ -2,7 +2,7 @@
 // /replypen-kb.json. Every public page (not noindex) becomes one article with its rendered text, so the chat
 // knows exactly what the site says: a fact changed or removed here changes or disappears there on the next
 // deploy. Contract (schema replypen.kb-bundle/1) lives in ReplyPen; build.sh posts the result to its check.
-// Shared copy: replypen-brain-skills website-kickstart/chat/kb-bundle.js (edit there, re-copy into sites).
+// Shared copy: replypen-skills website-kickstart/chat/kb-bundle.js (edit there, re-copy into sites).
 import { execSync } from "node:child_process";
 
 const revision = () => {

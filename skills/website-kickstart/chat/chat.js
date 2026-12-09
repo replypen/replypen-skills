@@ -1,5 +1,5 @@
 // Website chat for a static site: ReplyPen's anonymous public chat. Answers from the site's own pages
-// (/replypen-kb.json). Shared copy: replypen-brain-skills website-kickstart/chat/chat.js (edit there, re-copy).
+// (/replypen-kb.json). Shared copy: replypen-skills website-kickstart/chat/chat.js (edit there, re-copy).
 // Config = data attributes on #rp-chat (chat.html): data-project (required), data-brand (hex), data-name (panel
 // header), data-locale. The site's own button (.rp-chat-btn) opens it; ReplyPen's bubble stays hidden.
 // Tokens: POST app.replypen.com/chat/v1/public-token with a random visitor id and, unless a still-valid previous

@@ -1,0 +1,21 @@
+{
+ "hosting": {},
+ "credit_lines": {
+  "beta": {
+   "name": "Beta",
+   "text": "Website gemaakt met Beta via Bot",
+   "html": "<div class=\"made-by\">Website gemaakt met <a href=\"https://beta.example\" rel=\"noopener\" target=\"_blank\">Beta</a> via <a href=\"https://beta.example/bot/\" rel=\"noopener\" target=\"_blank\">Bot</a></div>",
+   "css": [
+    "/* Beta-regel onder elke pagina (_includes/made-by.html). Identiek op elke site; build.sh controleert hem. */",
+    ".made-by{background:#f3f4f6;color:#6b7280;text-align:center;font-size:13px;padding:14px 16px;margin:0}",
+    ".made-by a{color:#6b7280;text-decoration:none}"
+   ]
+  },
+  "alpha": {
+   "name": "Alpha",
+   "text": "Gemaakt met ❤ door Alpha",
+   "html": "<div class=\"made-by\">Gemaakt met ❤ door <a href=\"https://alpha.example\" rel=\"noopener\" target=\"_blank\">Alpha</a></div>",
+   "css": "/* Alpha-regel onder elke pagina. */\n.made-by{background:transparent;color:#9ca3af;text-align:center;font-size:11px}\n"
+  }
+ }
+}

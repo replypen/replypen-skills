@@ -103,8 +103,8 @@ rp --project $P project action-settings set actions_enabled=true action_mode=hos
 ```
 
 - **Brain:** a `runtime: host` action with `customer_email` `format: email`, `subject`, `question` and
-  `staff_context` (`audience: staff`). Copy `actions/hand_over_to_practice/` from `dentai-de-kies-public` and adapt
-  the wording. `AGENTS.md` adds a "Hand over" section (ask once for the reply address, the card is the consent,
+  `staff_context` (`audience: staff`). Copy a `hand_over_to_practice/` action from a brain that has one (your
+  wrapper names it) and adapt the wording. `AGENTS.md` adds a "Hand over" section (ask once for the reply address, the card is the consent,
   once per conversation) and may ask for an e-mail address only for this.
 - **Test without a customer's inbox:** point `via_tenant` + `mailbox` at a test tenant's Gmail first, run one real
   handover in the widget (confirm the card by coordinates), check the mail + note, then point it back. On the real

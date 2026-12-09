@@ -5,12 +5,12 @@
 # ///
 """Publish an old-vs-new report (ui-compare output) on an unlisted, noindex web address for a non-technical reader.
 
-    uv run $KIT/scripts/publish_report.py <report dir> --org dentai-org --slug iserna   # prints the URL
+    uv run $KIT/scripts/publish_report.py <report dir> --fleet <fleet.json> --org <org> --slug <tenant>   # prints the URL
     … --dry-run      # only build <report dir>/web/ (look at it locally)
     … --teardown     # delete the Worker; the address stops working
-    uv run $KIT/scripts/publish_report.py <page.html> --org dentai-org --slug iserna-vindbaarheid   # one self-contained page
+    uv run $KIT/scripts/publish_report.py <page.html> --fleet … --org <org> --slug <tenant>-vindbaarheid   # one self-contained page
 
-One Cloudflare Worker per report on the company's sites account (hosting.json, same deploy token as the sites):
+One Cloudflare Worker per report on the company's sites account (fleet file "hosting", same deploy token as the sites):
 `report-<slug>-<random>.<SUB>.workers.dev`. The random part is the only secret: nothing links to it, workers.dev
 has a wildcard certificate (no name in certificate logs), and every page says noindex. A republish reuses the name
 in `<report dir>/published.json`, so a link already sent keeps working. Images are separate WebP files, lazy-loaded:
@@ -30,7 +30,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-HOSTING = Path(__file__).resolve().parents[1] / "hosting.json"
 WIDTH = 1600  # wide enough to read when zoomed
 QUALITY = 80
 NOINDEX = '<meta name="robots" content="noindex, nofollow">'
@@ -99,13 +98,17 @@ def worker_name(report: Path, slug: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("report", type=Path, help="ui-compare --out directory (holds index.html), or one self-contained .html page")
-    ap.add_argument("--org", required=True, help="hosting.json key, e.g. dentai-org or kampadmin")
+    ap.add_argument("--fleet", required=True, type=Path, help="the hosting operator's fleet JSON (its \"hosting\" per org)")
+    ap.add_argument("--org", required=True, help="GitHub org: a key of the fleet file's \"hosting\"")
     ap.add_argument("--slug", required=True, help="tenant slug, part of the address")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--teardown", action="store_true")
     args = ap.parse_args()
 
-    org = json.loads(HOSTING.read_text())[args.org]
+    hosting = json.loads(args.fleet.expanduser().read_text()).get("hosting", {})
+    if args.org not in hosting:
+        ap.error(f"no hosting account for {args.org!r} in {args.fleet}")
+    org = hosting[args.org]
     report = args.report.resolve()
     page_file = report if report.is_file() else None
     if page_file:  # state and the built folder sit next to the page, named after it

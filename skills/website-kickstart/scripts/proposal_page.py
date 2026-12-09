@@ -16,8 +16,8 @@ Never shows judge or council scores (they steer the choice); the findability num
 
 proposal.json (paths relative to the file):
 {
-  "tenant": "Tandartspraktijk Molaar", "by": "DentAI", "lang": "nl",
-  "layout": "primary",            # primary = A big, B/C below as other ideas (DentAI); equal = equal columns (KampAdmin)
+  "tenant": "Tandartspraktijk Molaar", "by": "<company>", "lang": "nl",
+  "layout": "primary",            # primary = A big, B/C below as other ideas; equal = equal columns
   "brand": "#00505a",             # accent; darkened automatically until it reads on white
   "logo": "logo.png",             # optional
   "intro": "…",                   # optional lead under the title

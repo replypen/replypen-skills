@@ -24,4 +24,10 @@ Rules:
   copy; `cmp` the two before committing.
   `website-dev` §Rules mirrors that host skill's `SKILL.md` §Rules: change one, align the other.
 
+- `website-kickstart` holds no company data: hosting accounts and credit lines come from the operator's
+  fleet file (`--fleet`). ReplyPen's file and the forwarders behind the old
+  `replypen-brain-skills/skills/website-kickstart/scripts/*.py` commands live in replypen-brain-skills; keep a
+  forwarded script's name and arguments stable (customers' self-service instructions run them).
+- Tests: CI (`.github/workflows/tests.yml`) runs one pytest per test directory; run the same loop locally.
+
 Commit logical changes to `main`.

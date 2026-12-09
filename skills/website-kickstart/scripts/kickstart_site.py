@@ -40,7 +40,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import made_by  # noqa: E402  (a company's fixed credit line: kampadmin*, dentai* sites)
+import made_by  # noqa: E402  (a company's fixed credit line, from the fleet file)
 
 
 def _cli() -> str:
@@ -65,9 +65,9 @@ DEPLOY_SECRET, ACCOUNT_VAR = "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"
 # Self-service only: org-level Actions variables an org owner sets once (see SKILL.md).
 SUBDOMAIN_VAR, SITEKEY_VAR = "CLOUDFLARE_WORKERS_SUBDOMAIN", "REPLYPEN_TURNSTILE_SITEKEY"
 FLEET_SITEKEY = "0x4AAAAAAFlC2YxmVg2JbUFF"  # "ReplyPen website forms", as site-template ships it
-# Self-service: ReplyPen-managed hosting account per customer GitHub org (ids only, no secrets).
-HOSTING_FILE = Path(__file__).resolve().parents[1] / "hosting.json"
-HOSTING = json.loads(HOSTING_FILE.read_text()) if HOSTING_FILE.exists() else {}
+# Self-service: ReplyPen-managed hosting account per customer GitHub org (ids only, no secrets), from the
+# operator's fleet file (--fleet, its "hosting" object); the fleet wrapper passes it.
+HOSTING: dict[str, dict] = {}
 POLL_SECONDS = 10
 DEPLOY_POLLS = 72  # 12 min: build + deploy jobs, plus queueing behind a push-triggered run
 LIVE_POLLS = 12  # 2 min
@@ -436,11 +436,11 @@ class Kickstart:
                     raise
 
     def load_org_settings(self):
-        """Self-service: the org's hosting account (ReplyPen-managed, one per customer) comes from hosting.json
-        next to this skill, keyed by GitHub org (not secret); repo- or org-level Actions variables override it
+        """Self-service: the org's hosting account (ReplyPen-managed, one per customer) comes from the fleet
+        file's "hosting", keyed by GitHub org (not secret); repo- or org-level Actions variables override it
         (org-level ones reach private repos on paid GitHub plans only). The deploy token: GitHub Free cannot
         share an org secret with private repos, so the member's own copy of the customer's deploy token
-        (env var named in hosting.json, customer-scoped: it can touch this customer's sites only) is set as the
+        (env var named in the fleet file, customer-scoped: it can touch this customer's sites only) is set as the
         repo secret here, via stdin. Missing pieces stop the run before any deploy."""
         org = HOSTING.get(self.a.org, {})
         variables = {ACCOUNT_VAR: org.get("account_id", ""), SUBDOMAIN_VAR: org.get("workers_subdomain", ""),
@@ -458,8 +458,8 @@ class Kickstart:
             secrets |= {s["name"] for s in data.get("secrets", [])}
         account, subdomain = variables[ACCOUNT_VAR].strip(), variables[SUBDOMAIN_VAR].strip()
         if not account or not subdomain:
-            raise StepFailed(f"no ReplyPen hosting account for GitHub org {self.a.org}: ReplyPen adds it to "
-                             f"website-kickstart hosting.json (SKILL.md § One-time setup); ask ReplyPen, then rerun")
+            raise StepFailed(f"no ReplyPen hosting account for GitHub org {self.a.org}: ReplyPen adds it to its "
+                             f"fleet file (playbook § Self-service); run via that wrapper, else ask ReplyPen, then rerun")
         if not re.fullmatch(r"[0-9a-f]{32}", account) or not SLUG.fullmatch(subdomain):
             raise StepFailed(f"hosting settings look wrong: {ACCOUNT_VAR}={account!r}, {SUBDOMAIN_VAR}={subdomain!r}")
         repo = ["--repo", self.full_name]
@@ -483,7 +483,7 @@ class Kickstart:
 
     @staticmethod
     def token_from_file(path, name):
-        """The token from a dotenv file (hosting.json `deploy_token_file`, e.g. the 0600 file a Send was
+        """The token from a dotenv file (fleet file `deploy_token_file`, e.g. the 0600 file a Send was
         saved into), so a colleague needs no shell/mise setup. Missing file or name ⇒ ""."""
         p = Path(path).expanduser() if path else None
         if not p or not p.is_file():
@@ -589,7 +589,7 @@ class Kickstart:
         if self.self_service:
             # Self-service assumes the App sees All repositories: only an owner can add one repo, and only in
             # the web UI (the API wants a classic PAT, which orgs may forbid). An owner's login checks it here,
-            # before chat edits fail later (dentai-org 2026-12: two site repos sat unseen for weeks).
+            # before chat edits fail later (two site repos once sat unseen for weeks).
             try:
                 inst = self.installation()
             except StepFailed as e:
@@ -899,11 +899,11 @@ class Kickstart:
         return 0 if ok else 1
 
     def use_org_cloudflare(self):
-        """Self-service teardown: the org's hosting account (hosting.json) and its customer-scoped deploy
+        """Self-service teardown: the org's hosting account (fleet file) and its customer-scoped deploy
         token, which may delete Workers in that account only, stand in for the operator's token."""
         org = HOSTING.get(self.a.org, {})
         if not org.get("account_id") or not org.get("workers_subdomain"):
-            raise StepFailed(f"no ReplyPen hosting account for GitHub org {self.a.org} in hosting.json")
+            raise StepFailed(f"no ReplyPen hosting account for GitHub org {self.a.org} in the fleet file (--fleet)")
         env_name = org.get("deploy_token_env", "SITES_DEPLOY_TOKEN")
         token = self.env.get(env_name, "") or self.token_from_file(org.get("deploy_token_file", ""), env_name)
         if len(token) < 20:
@@ -1070,9 +1070,9 @@ def _quote(arg):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("org", help="GitHub org that owns the site repo (dentai-org, kampadmin, …)")
+    p.add_argument("org", help="GitHub org that owns the site repo")
     p.add_argument("slug", help="site slug: repo + Worker become site-<slug>")
-    p.add_argument("--project", required=True, help="ReplyPen project (dentai, kampadmin, …)")
+    p.add_argument("--project", required=True, help="ReplyPen project")
     scope = p.add_mutually_exclusive_group(required=True)
     scope.add_argument("--tenant", help="ReplyPen tenant slug: the tenant's site (form → /forms/<project>/<tenant>)")
     scope.add_argument("--project-scope", action="store_true",
@@ -1094,6 +1094,8 @@ def parse_args(argv=None):
                    help="run on your own gh + rp logins only (no operator tokens): hosting settings come from the "
                         "org's Actions variables/secret, the result is cloned to --clone-to")
     p.add_argument("--clone-to", help="local checkout path (default with --self-service: ~/code/<org>/site-<slug>)")
+    p.add_argument("--fleet", help="the hosting operator's fleet JSON: \"hosting\" per GitHub org (self-service) and "
+                                   "\"credit_lines\" per project prefix; its wrapper passes it")
     p.add_argument("--dry-run", action="store_true", help="read live state, print writes, change nothing")
     p.add_argument("--out", default="~/Downloads", help="where screenshots go")
     args = p.parse_args(argv)
@@ -1104,9 +1106,15 @@ def parse_args(argv=None):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", args.org):
         p.error(f"invalid GitHub org {args.org!r}")
     args.name = args.name or args.slug.replace("-", " ").title()
+    if args.fleet:
+        HOSTING.update(made_by.load_fleet(args.fleet).get("hosting", {}))
     return args
 
 
 if __name__ == "__main__":
-    ks = Kickstart(parse_args())
+    args = parse_args()
+    if not args.fleet and not args.teardown:
+        print("note: no --fleet: no company credit line, and --self-service finds no hosting account "
+              "(run through your hosting operator's wrapper, which passes it)", file=sys.stderr)
+    ks = Kickstart(args)
     sys.exit(ks.teardown() if ks.a.teardown else ks.main())

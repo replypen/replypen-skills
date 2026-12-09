@@ -31,8 +31,8 @@ source: search `/kb` again. The page the visitor is on hints at the topic.
 
 ## Domain rules
 
-<From the wrapper: e.g. DentAI = no medical advice or triage, toothache → practice / on-call dentist, danger signs
-→ 112, never assess a photo. KampAdmin = no child data, no payment or registration status.>
+<From the wrapper: e.g. a dental practice = no medical advice or triage, toothache → practice / on-call dentist,
+danger signs → 112, never assess a photo. A youth camp = no child data, no payment or registration status.>
 
 ## Privacy
 

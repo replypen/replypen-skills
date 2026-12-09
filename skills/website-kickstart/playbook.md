@@ -12,14 +12,15 @@ flowchart LR
 
 | Plane | Where |
 |---|---|
-| Provision (repo, deploy, mirror) | [SKILL.md](SKILL.md) (`kickstart_site.py`), customer staff: [§ Self-service](SKILL.md#self-service-customer-team-members-own-logins) |
-| Build, look, preview inside a site repo | global skill [`website-dev`](https://github.com/replypen/replypen-skills/tree/main/skills/website-dev) + the site's `AGENTS.md` ([what belongs there](../../docs/website-context.md)) |
+| Provision (repo, deploy, mirror) | [SKILL.md](SKILL.md) (`kickstart_site.py`), customer staff: [§ Self-service](provisioning.md#self-service-customer-team-members-own-logins) |
+| Build, look, preview inside a site repo | global skill [`website-dev`](https://github.com/replypen/replypen-skills/tree/main/skills/website-dev) + the site's `AGENTS.md` ([what belongs there](https://github.com/replypen/replypen-brain-skills/blob/main/docs/website-context.md)) |
 | Website chat (anonymous FAQ assistant answering from the site's pages) | [chat.md](chat.md) + drop-in files in [chat/](chat/) |
 | Public knowledge: the site is the one copy of public facts, read by the website chat and the tenant's mail/phone runs | [public-knowledge.md](public-knowledge.md) |
 | Findability report | global skill [`findability-score`](https://github.com/replypen/replypen-skills/tree/main/skills/findability-score) |
-| ReplyPen operator, once per customer (Cloudflare account, deploy tokens, SaaS zone, widget) | ReplyPen-internal tenant-sites playbook; customers ask ReplyPen, see [§ One-time setup](SKILL.md#one-time-setup-replypen-once-per-customer) |
+| ReplyPen operator, once per customer (Cloudflare account, deploy tokens, SaaS zone, widget) | ReplyPen-internal tenant-sites playbook; customers ask ReplyPen, see [§ One-time setup](provisioning.md#one-time-setup-replypen-once-per-customer) |
 
-Shell names used below: `KIT=~/code/replypen/replypen-brain-skills/skills/website-kickstart`, `P`/`T` = ReplyPen
+Shell names used below: `KIT=~/code/replypen/replypen-skills/skills/website-kickstart`, `FLEET` = the hosting
+operator's fleet file ([provisioning § The fleet file](provisioning.md#the-fleet-file)), `P`/`T` = ReplyPen
 project/tenant, `ORG` = the GitHub org, `SUB` = the account's workers.dev subdomain (all from the wrapper).
 
 ## Wrapper contract
@@ -28,7 +29,7 @@ A company wrapper holds only these, plus its house rules and prices:
 
 | Fact | Example shape |
 |---|---|
-| GitHub org + hosting entry | `hosting.json` key (account id, `SUB`, deploy token env + file) |
+| GitHub org + hosting entry | fleet-file `hosting` key (account id, `SUB`, deploy token env + file) |
 | ReplyPen project the sites attach to | the project whose tenants' admins edit in chat |
 | Tenant slug source | where `T` and the tenant's current site URL come from |
 | Embeds | the SaaS's booking/agenda/registration include, its demo mode, its `shoot.py --hook` file |
@@ -48,7 +49,7 @@ rp --project $P --tenant $T project site domain status www.<domain>   # own doma
 ```
 
 Mirror but no repo, or a repo whose `wrangler.jsonc` names another Worker: stop and sort ownership first
-(SKILL.md [§ Deploy pipeline](SKILL.md#deploy-pipeline), **Ownership**). Everything present: skip to [§ 3](#3-edit-loop-chat).
+([provisioning § Deploy pipeline](provisioning.md#deploy-pipeline), **Ownership**). Everything present: skip to [§ 3](#3-edit-loop-chat).
 
 ## 2. Teaser preview: their own site, refreshed
 
@@ -64,8 +65,8 @@ with what matters to us", built before they ask. No CMS, no Cloudflare login for
    phone view). These fixes are what the Loom shows.
 2. **Capture** the current site (text per page, images, colours/fonts, 390 + 1280 screenshots):
    `uv run python $KIT/scripts/capture_site.py <url> --out /tmp/site-capture/$T`. Large site: menu pages first.
-3. **Kickstart** the repo, Worker and chat mirror: [SKILL.md § Self-service](SKILL.md#self-service-customer-team-members-own-logins)
-   (`kickstart_site.py $ORG $T --self-service --project $P --tenant $T --name "…"`). `--dry-run` shows the shared
+3. **Kickstart** the repo, Worker and chat mirror: [provisioning § Self-service](provisioning.md#self-service-customer-team-members-own-logins)
+   (`kickstart_site.py $ORG $T --self-service --fleet $FLEET --project $P --tenant $T --name "…"`). `--dry-run` shows the shared
    account's URLs; trust the real run's `hosting` line.
 4. **Rebuild recognisably** on a branch with `website-dev`. **Start from the old site, not from the template:** the
    template is plumbing (build, deploy, form, stats, SEO tags, embeds), never the look. The owner must think "this
@@ -261,7 +262,7 @@ Same day as the switch:
   noindex, adds `Sitemap:` to `robots.txt`, makes canonical/Open Graph URLs absolute. Remove any test banner and
   password gate.
 - `rp --project $P --tenant $T project repo set site live_url=https://www.<domain>` if `domain add` did not;
-  later kickstart reruns need `--live-url https://www.<domain>` (SKILL.md **After**).
+  later kickstart reruns need `--live-url https://www.<domain>` (provisioning.md **After**).
 - `*.workers.dev` stays noindex (absolute-URL rule in `_headers`). Never `workers_dev: false`: it kills the preview
   URLs the chat publish flow uses.
 - Verify: `curl -sI https://www.<domain>/ | grep -i robots` empty, no robots meta, `robots.txt` has the sitemap,
@@ -280,4 +281,4 @@ Same day as the switch:
 ## 6. Teardown
 
 A throwaway preview: `kickstart_site.py … --teardown site-$T` (add `--self-service` for a customer account);
-what it removes and in which order: SKILL.md [§ Deploy pipeline](SKILL.md#deploy-pipeline), **Throwaway**.
+what it removes and in which order: [provisioning.md](provisioning.md) **Throwaway**.

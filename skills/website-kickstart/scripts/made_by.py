@@ -1,62 +1,50 @@
 #!/usr/bin/env python3
-"""A company's fixed credit line under every page of its customer sites (KampAdmin, DentAI).
+"""A company's fixed credit line under every page of its customer sites.
 
-One line in a quiet strip below the footer ("Website gemaakt met KampAdmin via Tippi", "Gemaakt met ❤ door
-DentAI"): identical markup and CSS on every site of that company, and a check appended to build.sh that fails the
+One line in a quiet strip below the footer (e.g. "Gemaakt met ❤ door <company>"): identical markup and CSS on every site of that company, and a check appended to build.sh that fails the
 build (so nothing deploys) when a page lacks it, it was edited, or other CSS restyles it. The ReplyPen chat agent
 cannot touch build.sh or dotfiles, so only the company can lift it: a `.made-by-exempt` file in the repo root
 (reason inside).
 
-kickstart_site.py applies it to every new site of a project listed in COMPANIES (by name prefix); for an existing site:
-    python3 made_by.py /path/to/site-repo [--company dentai]   # idempotent (default kampadmin); then bash build.sh
-Changing the text or style: change it here, then re-apply to every site of that company (each gets a PR + preview).
+The lines live in the hosting operator's fleet file (--fleet, "credit_lines" keyed by ReplyPen project prefix).
+kickstart_site.py applies the matching one to every new site; for an existing site:
+    python3 made_by.py /path/to/site-repo --company <key> --fleet <fleet.json>   # idempotent; then bash build.sh
+Changing the text or style: change it in the fleet file, then re-apply to every site of that company (each gets a PR + preview).
 """
 from __future__ import annotations
 
+import argparse
+import json
 import re
-import sys
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 
-# ReplyPen project name prefix → the company whose line its sites carry (kampadmin, kampadmin-support; dentai)
-COMPANIES = {
-    "kampadmin": {
-        "name": "KampAdmin",
-        "text": "Website gemaakt met KampAdmin via Tippi",
-        "html": ('<div class="made-by">Website gemaakt met '
-                 '<a href="https://www.kampadmin.be" rel="noopener" target="_blank">KampAdmin</a> via '
-                 '<a href="https://www.kampadmin.be/tippi-ai-assistent/" rel="noopener" target="_blank">Tippi</a></div>'),
-        "css": """/* KampAdmin-regel onder elke pagina (_includes/made-by.html). Identiek op elke site; build.sh controleert hem. */
-.made-by{background:#f3f4f6;color:#6b7280;text-align:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;font-size:13px;line-height:1.5;padding:14px 16px;margin:0;letter-spacing:.01em}
-.made-by a{color:#6b7280;text-decoration:none;border-bottom:1px solid #d1d5db}
-.made-by a:hover{color:#374151;border-color:#374151}
-""",
-    },
-    "dentai": {
-        "name": "DentAI",
-        "text": "Gemaakt met ❤ door DentAI",
-        "html": '<div class="made-by">Gemaakt met ❤ door <a href="https://dentai.be" rel="noopener" target="_blank">DentAI</a></div>',
-        "css": """/* DentAI-regel onder elke pagina (_includes/made-by.html). Identiek op elke site; build.sh controleert hem. */
-.made-by{background:transparent;color:#9ca3af;text-align:center;font-family:inherit;font-size:11px;line-height:1.4;padding:6px 16px 10px;margin:0}
-.made-by a{color:inherit;text-decoration:none}
-.made-by a:hover{text-decoration:underline}
-""",
-    },
-}
+# ReplyPen project name prefix → the company whose line its sites carry. Filled from the fleet file
+# (--fleet; its "credit_lines": {prefix: {name, text, html, css}}), which the hosting operator keeps.
+COMPANIES: dict[str, dict] = {}
 LINK = '<link rel="stylesheet" href="/assets/made-by.css">'
 
 
-def rule(company: str = "kampadmin") -> SimpleNamespace:
+def load_fleet(path: str | Path | None) -> dict:
+    """The operator's fleet file (JSON: "hosting" per GitHub org, "credit_lines" per project prefix); fills COMPANIES."""
+    fleet = json.loads(Path(path).expanduser().read_text()) if path else {}
+    COMPANIES.update(fleet.get("credit_lines", {}))
+    return fleet
+
+
+def rule(company: str) -> SimpleNamespace:
     """Every file fragment of one company's line: include, CSS, build.sh check (between its markers), AGENTS.md section."""
     c = COMPANIES[company]
-    name, text, html_, css = c["name"], c["text"], c["html"], c["css"]
+    css = c["css"] if isinstance(c["css"], str) else "".join(f"{line}\n" for line in c["css"])
+    name, text, html_ = c["name"], c["text"], c["html"]
     marker, end_marker = f"# {name}-regel", f"# einde {name}-regel"  # apply() replaces from marker to end_marker
     check = f"""
 {marker} "{text}" (_includes/made-by.html + assets/made-by.css) staat
 # ongewijzigd op elke pagina, anders faalt de build en gaat er niets live. Bron: website-kickstart/scripts/made_by.py
-# (replypen-brain-skills). Alleen {name} zet een uitzondering: het bestand .made-by-exempt (met reden).
+# (replypen-skills) + het fleet-bestand. Alleen {name} zet een uitzondering: het bestand .made-by-exempt (met reden).
 if [ ! -f .made-by-exempt ]; then
-  made_by_html='{html_}'
+  made_by_html={shlex.quote(html_)}
   made_by_css=$(cat <<'MADE_BY_CSS'
 {css.rstrip()}
 MADE_BY_CSS
@@ -96,12 +84,6 @@ vraag van de klant: verwijs die vraag door naar {name}. `build.sh` faalt als hij
                            end_marker=end_marker, check=check, agents_heading=heading, agents=agents)
 
 
-# KampAdmin's, as module names (callers and tests from before DentAI's line)
-_K = rule("kampadmin")
-TEXT, HTML, CSS, INCLUDE, MARKER, END_MARKER, CHECK, AGENTS_HEADING, AGENTS = (
-    _K.text, _K.html, _K.css, _K.include, _K.marker, _K.end_marker, _K.check, _K.agents_heading, _K.agents)
-
-
 def company_for(project: str) -> str | None:
     """The company whose line a ReplyPen project's sites carry, by name prefix; None = no line."""
     return next((c for c in COMPANIES if project.startswith(c)), None)
@@ -111,7 +93,7 @@ def applies_to(project: str) -> bool:
     return company_for(project) is not None
 
 
-def apply(root: Path, company: str = "kampadmin") -> list[str]:
+def apply(root: Path, company: str) -> list[str]:
     """Write/patch the five files; returns the paths it changed (empty = already applied)."""
     r = rule(company)
     changed = []
@@ -165,11 +147,13 @@ def apply(root: Path, company: str = "kampadmin") -> list[str]:
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
-    company = "kampadmin"
-    if len(args) == 3 and args[1] == "--company" and args[2] in COMPANIES:
-        company, args = args[2], args[:1]
-    if len(args) != 1:
-        raise SystemExit(__doc__)
-    done = apply(Path(args[0]), company)
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("repo", type=Path, help="site repo checkout")
+    ap.add_argument("--company", required=True, help="credit_lines key in the fleet file")
+    ap.add_argument("--fleet", required=True, help="the hosting operator's fleet JSON (credit_lines)")
+    args = ap.parse_args()
+    load_fleet(args.fleet)
+    if args.company not in COMPANIES:
+        ap.error(f"no credit line {args.company!r} in {args.fleet} (have: {', '.join(COMPANIES) or 'none'})")
+    done = apply(args.repo, args.company)
     print("changed: " + ", ".join(done) if done else "already applied")

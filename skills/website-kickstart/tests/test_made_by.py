@@ -14,12 +14,14 @@ SPEC = importlib.util.spec_from_file_location("made_by", SCRIPT)
 assert SPEC and SPEC.loader
 mb = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mb)
+mb.load_fleet(Path(__file__).resolve().parent / "fleet.json")  # generic stand-in for an operator's fleet file
+R = mb.rule("beta")
 
-PAGE = f"<html><head>{mb.LINK}</head><body><footer></footer>\n{mb.HTML}\n</body></html>\n"
+PAGE = f"<html><head>{mb.LINK}</head><body><footer></footer>\n{R.html}\n</body></html>\n"
 
 
 class MadeByCheckTest(unittest.TestCase):
-    def check(self, page=PAGE, css=mb.CSS, extra_css="", exempt=False):
+    def check(self, page=PAGE, css=R.css, extra_css="", exempt=False):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "_site/assets").mkdir(parents=True)
@@ -28,7 +30,7 @@ class MadeByCheckTest(unittest.TestCase):
             (root / "_site/assets/style.css").write_text("body{margin:0}\n" + extra_css)
             if exempt:
                 (root / ".made-by-exempt").write_text("test\n")
-            (root / "check.sh").write_text("set -euo pipefail\n" + mb.CHECK)
+            (root / "check.sh").write_text("set -euo pipefail\n" + R.check)
             return subprocess.run(["bash", "check.sh"], cwd=root, capture_output=True, text=True)
 
     def test_intact_site_passes(self):
@@ -38,7 +40,7 @@ class MadeByCheckTest(unittest.TestCase):
 
     def test_each_way_to_drop_or_restyle_fails(self):
         cases = {
-            "removed": PAGE.replace(mb.HTML, ""),
+            "removed": PAGE.replace(R.html, ""),
             "reworded": PAGE.replace("via <a", "met <a"),
             "no stylesheet": PAGE.replace(mb.LINK, ""),
             "inline override": PAGE.replace("</head>", "<style>.made-by{display:none}</style></head>"),
@@ -48,7 +50,7 @@ class MadeByCheckTest(unittest.TestCase):
                 r = self.check(page=page)
                 self.assertEqual(r.returncode, 1, name)
                 self.assertIn("index.html", r.stderr)
-        r = self.check(css=mb.CSS.replace("#f3f4f6", "#fff"))
+        r = self.check(css=R.css.replace("#f3f4f6", "#fff"))
         self.assertEqual(r.returncode, 1)
         self.assertIn("assets/made-by.css", r.stderr)
         r = self.check(extra_css=".made-by{display:none}\n")
@@ -56,7 +58,7 @@ class MadeByCheckTest(unittest.TestCase):
         self.assertIn("assets/style.css", r.stderr)
 
     def test_exempt_site_skips_the_check(self):
-        self.assertEqual(self.check(page=PAGE.replace(mb.HTML, ""), exempt=True).returncode, 0)
+        self.assertEqual(self.check(page=PAGE.replace(R.html, ""), exempt=True).returncode, 0)
 
     def test_apply_is_idempotent_and_keeps_the_include_style(self):
         with tempfile.TemporaryDirectory() as d:
@@ -65,8 +67,8 @@ class MadeByCheckTest(unittest.TestCase):
             (root / "_layouts/default.html").write_text("<head>\n</head>\n<body>\n  {% include footer.html %}\n</body>\n")
             (root / "build.sh").write_text("pnpm exec eleventy\n")
             (root / "AGENTS.md").write_text("# Site\n")
-            self.assertEqual(len(mb.apply(root)), 5)
-            self.assertEqual(mb.apply(root), [])
+            self.assertEqual(len(mb.apply(root, "beta")), 5)
+            self.assertEqual(mb.apply(root, "beta"), [])
             layout = (root / "_layouts/default.html").read_text()
             self.assertIn("  {% include footer.html %}\n  {% include made-by.html %}\n", layout)
 
@@ -74,22 +76,22 @@ class MadeByCheckTest(unittest.TestCase):
             (root / "build.sh").write_text((root / "build.sh").read_text() + "pnpm exec pagefind --site _site\n")
             # A reworded rule refreshes the AGENTS.md section in place, keeping later sections.
             (root / "AGENTS.md").write_text((root / "AGENTS.md").read_text() + "\n## Later\n\nblijft.\n")
-            self.assertEqual(mb.apply(root), [])
+            self.assertEqual(mb.apply(root, "beta"), [])
             # a reworded line changes every fragment that carries the text; the AGENTS.md one refreshes in place
-            with unittest.mock.patch.dict(mb.COMPANIES["kampadmin"], {"text": "Nieuwe tekst"}):
-                self.assertIn("AGENTS.md", mb.apply(root))
+            with unittest.mock.patch.dict(mb.COMPANIES["beta"], {"text": "Nieuwe tekst"}):
+                self.assertIn("AGENTS.md", mb.apply(root, "beta"))
             agents = (root / "AGENTS.md").read_text()
-            self.assertEqual(agents.count(mb.AGENTS_HEADING), 1)
+            self.assertEqual(agents.count(R.agents_heading), 1)
             self.assertIn("Nieuwe tekst", agents)
             self.assertTrue(agents.endswith("\n## Later\n\nblijft.\n"))
-            mb.apply(root)
+            mb.apply(root, "beta")
             self.assertNotIn("Nieuwe tekst", (root / "AGENTS.md").read_text())
 
-            new_css = mb.CSS.replace("#f3f4f6", "#eeeeee")
-            with unittest.mock.patch.dict(mb.COMPANIES["kampadmin"], {"css": new_css}):
-                self.assertEqual(sorted(mb.apply(root)), ["assets/made-by.css", "build.sh"])
+            new_css = R.css.replace("#f3f4f6", "#eeeeee")
+            with unittest.mock.patch.dict(mb.COMPANIES["beta"], {"css": new_css}):
+                self.assertEqual(sorted(mb.apply(root, "beta")), ["assets/made-by.css", "build.sh"])
                 build = (root / "build.sh").read_text()
-                self.assertEqual(build.count(mb.MARKER + " "), 1)
+                self.assertEqual(build.count(R.marker + " "), 1)
                 self.assertIn("#eeeeee", build)
                 self.assertTrue(build.startswith("pnpm exec eleventy\n"))
                 self.assertTrue(build.endswith("pnpm exec pagefind --site _site\n"))

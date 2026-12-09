@@ -1,0 +1,21 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # One pytest per test directory: skills reuse script module names.
+      - run: |
+          fail=0
+          for d in $(find skills -name 'test_*.py' -not -path '*/__pycache__/*' -exec dirname {} \; | sort -u); do
+            echo "== $d"
+            uv run --no-project --python 3.12 --with pytest --with pyyaml --with pillow pytest -q -p no:cacheprovider "$d" || fail=1
+          done
+          exit $fail

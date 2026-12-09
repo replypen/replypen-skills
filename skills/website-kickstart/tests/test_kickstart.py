@@ -22,6 +22,7 @@ SPEC = importlib.util.spec_from_file_location("kickstart_site", SCRIPT)
 assert SPEC and SPEC.loader
 ks = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ks)
+FLEET = Path(__file__).resolve().parent / "fleet.json"  # generic stand-in for an operator's fleet file
 
 ACC = ks.DEFAULT_ACCOUNT
 TEMPLATE_FILES = {
@@ -150,7 +151,7 @@ class World:
     def github(self, method, path, query, body):
         js = lambda d, s=200: (s, json.dumps(d).encode())
         if self.token == "pat" and self.no_classic_pat:
-            return js({"message": "`dentai-org` forbids access via a personal access token (classic)."}, 403)
+            return js({"message": "`alpha-org` forbids access via a personal access token (classic)."}, 403)
         if m := re.fullmatch(r"/repos/([^/]+/[^/]+)", path):
             name = self.redirects.get(m.group(1), m.group(1))
             if method == "PATCH":
@@ -317,12 +318,13 @@ class KickstartTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def kick(self, *extra, env=TOKENS, tenant="test", project="dentai"):
-        org = extra[0] if extra and not extra[0].startswith("-") else "dentai-org"
+    def kick(self, *extra, env=TOKENS, tenant="test", project="alpha"):
+        org = extra[0] if extra and not extra[0].startswith("-") else "alpha-org"
         extra = extra[1:] if extra and not extra[0].startswith("-") else extra
         scope = ["--tenant", tenant] if tenant else ["--project-scope"]
         args = ks.parse_args([org, "test", "--project", project, *scope, "--name", "Praktijk Test",
-                              "--out", self.tmp.name, "--state-dir", self.tmp.name + "/state", *extra])
+                              "--out", self.tmp.name, "--state-dir", self.tmp.name + "/state", "--fleet", str(FLEET),
+                              *extra])
         k = ks.Kickstart(args, http=self.world, run=self.world.run, sleep=lambda s: None, env=env)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -342,7 +344,7 @@ class KickstartTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.names(writes), [
             "POST /repos/replypen/site-template/generate",
-            "POST /repos/dentai-org/site-test/actions/runs/1/cancel",  # the template commit's doomed run
+            "POST /repos/alpha-org/site-test/actions/runs/1/cancel",  # the template commit's doomed run
             "cmd git push",
             "PUT /user/installations/168123503/repositories/1000",
             "cmd gh secret set",
@@ -353,14 +355,14 @@ class KickstartTest(unittest.TestCase):
             "POST /browser-rendering/screenshot",
             "POST /browser-rendering/screenshot",
         ])
-        repo = self.world.repos["dentai-org/site-test"]
+        repo = self.world.repos["alpha-org/site-test"]
         self.assertIn('"name": "site-test"', repo["files"]["wrangler.jsonc"])
-        self.assertIn("forms/dentai/test", repo["files"]["_data/site.yml"])
+        self.assertIn("forms/alpha/test", repo["files"]["_data/site.yml"])
         self.assertIn('name: "Praktijk Test"', repo["files"]["_data/site.yml"])
         self.assertEqual(repo["secrets"], {"CLOUDFLARE_API_TOKEN": "deploy-token-xyz"})
         self.assertEqual(repo["vars"], {"CLOUDFLARE_ACCOUNT_ID": ACC})
         self.assertFalse([a for a in self.world.argv if any("deploy-token-xyz" in x for x in a)])  # stdin only
-        self.assertEqual(self.world.live["site-test"], ("dentai-org/site-test", repo["sha"]))  # workflow made it
+        self.assertEqual(self.world.live["site-test"], ("alpha-org/site-test", repo["sha"]))  # workflow made it
         rc_add = next(w[2] for w in writes if w[1] == "rp repo add")
         self.assertIn("preview_url_template=https://{branch}-site-test.rootcause-sites.workers.dev", rc_add)
         self.assertIn("deploy_check=Website deploy", rc_add)
@@ -369,35 +371,36 @@ class KickstartTest(unittest.TestCase):
         self.assertIn(f"--expect-sha {repo['sha']}", " ".join(next(w[2] for w in writes if w[1] == "rp dev mirror")))
         self.assertTrue((Path(self.tmp.name) / "test-mobile.png").exists())
         self.assertIn(f"/replypen-revision.json = {repo['sha'][:8]}", out)
-        self.assertIn("deploy run  https://github.com/dentai-org/site-test/actions/runs/", out)
+        self.assertIn("deploy run  https://github.com/alpha-org/site-test/actions/runs/", out)
         self.assertIn("Pas op de website", out)
 
     def test_company_sites_get_their_fixed_credit_line_and_others_do_not(self):
-        code, out, _ = self.kick("kampadmin", project="kampadmin-support")
+        code, out, _ = self.kick("beta", project="beta-support")
         self.assertEqual(code, 0, out)
-        files = self.world.repos["kampadmin/site-test"]["files"]
-        self.assertIn(ks.made_by.HTML, files["_includes/made-by.html"])
-        self.assertEqual(files["assets/made-by.css"], ks.made_by.CSS)
+        files = self.world.repos["beta/site-test"]["files"]
+        beta = ks.made_by.rule("beta")
+        self.assertIn(beta.html, files["_includes/made-by.html"])
+        self.assertEqual(files["assets/made-by.css"], beta.css)
         self.assertIn('{% include "made-by.html" %}', files["_layouts/default.html"])
         self.assertIn(ks.made_by.LINK + "\n</head>", files["_layouts/default.html"])
-        self.assertIn(ks.made_by.MARKER, files["build.sh"])
-        self.assertIn("## KampAdmin-regel", files["AGENTS.md"])
+        self.assertIn(beta.marker, files["build.sh"])
+        self.assertIn("## Beta-regel", files["AGENTS.md"])
 
         self.world, self.tmp = World(), tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        code, out, _ = self.kick()  # dentai: its own line, "Gemaakt met ❤ door DentAI"
+        code, out, _ = self.kick()  # alpha: its own line, "Gemaakt met ❤ door Alpha"
         self.assertEqual(code, 0, out)
-        files = self.world.repos["dentai-org/site-test"]["files"]
-        self.assertIn(ks.made_by.rule("dentai").html, files["_includes/made-by.html"])
-        self.assertIn("## DentAI-regel", files["AGENTS.md"])
-        self.assertNotIn("KampAdmin", files["build.sh"])
+        files = self.world.repos["alpha-org/site-test"]["files"]
+        self.assertIn(ks.made_by.rule("alpha").html, files["_includes/made-by.html"])
+        self.assertIn("## Alpha-regel", files["AGENTS.md"])
+        self.assertNotIn("Beta", files["build.sh"])
 
         self.world, self.tmp = World(), tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         code, out, _ = self.kick(project="acme")  # a project with no company line: nothing
         self.assertEqual(code, 0, out)
         self.assertFalse(any("made-by" in rel or "made-by" in text
-                             for rel, text in self.world.repos["dentai-org/site-test"]["files"].items()))
+                             for rel, text in self.world.repos["alpha-org/site-test"]["files"].items()))
 
     # ---- self-service: a colleague's own gh + rp logins, no operator token on the machine ----
 
@@ -405,20 +408,20 @@ class KickstartTest(unittest.TestCase):
 
     KA_TOKEN = "ka-deploy-token-0123456789abcdef"
 
-    def org_setup(self, sitekey="0x4AAAAkampadmin"):
+    def org_setup(self, sitekey="0x4AAAAbeta"):
         """GitHub Free: no org secret/variable reaches a private repo; the hosting account comes from
-        hosting.json and the member's own deploy token from their env."""
+        the fleet file and the member's own deploy token from their env."""
         self.world.org_admin_reads = False  # a plain org member
-        self.hosting = {"account_id": self.KA_ACC, "workers_subdomain": "kampadmin-sites",
-                        "deploy_token_env": "KA_SITES_DEPLOY_TOKEN"} | ({"turnstile_sitekey": sitekey} if sitekey else {})
-        patcher = unittest.mock.patch.dict(ks.HOSTING, {"kampadmin": self.hosting}, clear=True)
+        self.hosting = {"account_id": self.KA_ACC, "workers_subdomain": "beta-sites",
+                        "deploy_token_env": "BETA_SITES_DEPLOY_TOKEN"} | ({"turnstile_sitekey": sitekey} if sitekey else {})
+        patcher = unittest.mock.patch.dict(ks.HOSTING, {"beta": self.hosting}, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def self_service(self, *extra, env=None):
         clone = Path(self.tmp.name, "code", "site-test")
-        env = {"KA_SITES_DEPLOY_TOKEN": self.KA_TOKEN} if env is None else env
-        return clone, self.kick("kampadmin", "--self-service", "--clone-to", str(clone), *extra, env=env)
+        env = {"BETA_SITES_DEPLOY_TOKEN": self.KA_TOKEN} if env is None else env
+        return clone, self.kick("beta", "--self-service", "--clone-to", str(clone), *extra, env=env)
 
     def test_self_service_uses_org_settings_and_no_operator_token(self):
         self.org_setup()
@@ -426,23 +429,23 @@ class KickstartTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.names(writes), [
             "POST /repos/replypen/site-template/generate",
-            "POST /repos/kampadmin/site-test/actions/runs/1/cancel",
+            "POST /repos/beta/site-test/actions/runs/1/cancel",
             "cmd gh secret set",  # the member's own customer-scoped token, on stdin
             "cmd gh variable set",
             "cmd git push",  # no App edit: the org owner selected All repositories once
             "cmd rp repo add",
             "cmd rp dev mirror",
         ])
-        repo = self.world.repos["kampadmin/site-test"]
+        repo = self.world.repos["beta/site-test"]
         self.assertEqual((repo["secrets"], repo["vars"]), ({ks.DEPLOY_SECRET: self.KA_TOKEN}, {ks.ACCOUNT_VAR: self.KA_ACC}))
         self.assertNotIn(self.KA_TOKEN, out)
         self.assertFalse(any(self.KA_TOKEN in " ".join(c) for c in self.world.argv), "token in argv")
-        site = self.world.repos["kampadmin/site-test"]["files"]["_data/site.yml"]
-        self.assertIn('turnstile_sitekey: "0x4AAAAkampadmin"', site)
+        site = self.world.repos["beta/site-test"]["files"]["_data/site.yml"]
+        self.assertIn('turnstile_sitekey: "0x4AAAAbeta"', site)
         mirror = self.world.rc_repos[0]
-        self.assertEqual(mirror["live_url"], "https://site-test.kampadmin-sites.workers.dev")
-        self.assertEqual(mirror["preview_url_template"], "https://{branch}-site-test.kampadmin-sites.workers.dev")
-        self.assertEqual((mirror["form_challenge"], mirror["turnstile_sitekey"]), ("turnstile", "0x4AAAAkampadmin"))
+        self.assertEqual(mirror["live_url"], "https://site-test.beta-sites.workers.dev")
+        self.assertEqual(mirror["preview_url_template"], "https://{branch}-site-test.beta-sites.workers.dev")
+        self.assertEqual((mirror["form_challenge"], mirror["turnstile_sitekey"]), ("turnstile", "0x4AAAAbeta"))
         self.assertTrue(clone.joinpath("wrangler.jsonc").exists())
         self.assertIn("skipped (no Browser Rendering token", out)
         self.assertTrue(Path(self.tmp.name, "state", f"{self.KA_ACC}-site-test.json").exists())
@@ -464,31 +467,31 @@ class KickstartTest(unittest.TestCase):
 
     def test_self_service_reads_the_token_from_the_saved_env_file(self):
         self.org_setup()
-        token_file = Path(self.tmp.name, "kampadmin-sites.env")
-        token_file.write_text(f"# saved from a Send\nKA_SITES_DEPLOY_TOKEN={self.KA_TOKEN}\n")
+        token_file = Path(self.tmp.name, "beta-sites.env")
+        token_file.write_text(f"# saved from a Send\nBETA_SITES_DEPLOY_TOKEN={self.KA_TOKEN}\n")
         self.hosting["deploy_token_file"] = str(token_file)
         _, (code, out, _) = self.self_service(env={})
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.world.repos["kampadmin/site-test"]["secrets"], {ks.DEPLOY_SECRET: self.KA_TOKEN})
+        self.assertEqual(self.world.repos["beta/site-test"]["secrets"], {ks.DEPLOY_SECRET: self.KA_TOKEN})
         self.assertNotIn(self.KA_TOKEN, out)
 
     def test_self_service_without_token_or_hosting_stops_before_any_deploy(self):
         self.org_setup()
         _, (code, out, writes) = self.self_service(env={})
         self.assertEqual(code, 1)
-        self.assertIn("KA_SITES_DEPLOY_TOKEN is not set", out)
+        self.assertIn("BETA_SITES_DEPLOY_TOKEN is not set", out)
         self.assertEqual(self.names(writes), ["POST /repos/replypen/site-template/generate",
-                                              "POST /repos/kampadmin/site-test/actions/runs/1/cancel"])
+                                              "POST /repos/beta/site-test/actions/runs/1/cancel"])
         ks.HOSTING.clear()
         _, (code, out, _) = self.self_service()
         self.assertEqual(code, 1)
-        self.assertIn("no ReplyPen hosting account for GitHub org kampadmin", out)
+        self.assertIn("no ReplyPen hosting account for GitHub org beta", out)
 
     def test_self_service_refuses_a_worker_already_serving_in_the_account(self):
         self.org_setup()
         self.world.scripts["site-test"] = "tag"
-        self.world.live["site-test"] = ("kampadmin/site-other", "a" * 40)
-        self.world.repos["kampadmin/site-other"] = {"files": dict(TEMPLATE_FILES)}
+        self.world.live["site-test"] = ("beta/site-other", "a" * 40)
+        self.world.repos["beta/site-other"] = {"files": dict(TEMPLATE_FILES)}
         _, (code, out, writes) = self.self_service()
         self.assertEqual(code, 1)
         self.assertIn("already serves a site", out)
@@ -497,8 +500,8 @@ class KickstartTest(unittest.TestCase):
     def test_self_service_rerun_after_a_refused_worker_still_refuses(self):
         self.org_setup()
         self.world.scripts["site-test"] = "tag"
-        self.world.live["site-test"] = ("kampadmin/site-other", "a" * 40)
-        self.world.repos["kampadmin/site-other"] = {"files": dict(TEMPLATE_FILES)}
+        self.world.live["site-test"] = ("beta/site-other", "a" * 40)
+        self.world.repos["beta/site-other"] = {"files": dict(TEMPLATE_FILES)}
         self.self_service()
         _, (code, out, writes) = self.self_service()  # the repo exists now, placeholders still unfilled
         self.assertEqual(code, 1)
@@ -511,13 +514,13 @@ class KickstartTest(unittest.TestCase):
         self.hosting["turnstile_sitekey"] = "0x4AAAAnewwidget"
         _, (code, out, _) = self.self_service()
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.world.rc_repos[0]["turnstile_sitekey"], "0x4AAAAkampadmin")
+        self.assertEqual(self.world.rc_repos[0]["turnstile_sitekey"], "0x4AAAAbeta")
 
     def test_self_service_org_without_widget_uses_the_fleet_widget(self):
         self.org_setup(sitekey="")
         _, (code, out, _) = self.self_service()
         self.assertEqual(code, 0, out)
-        site = self.world.repos["kampadmin/site-test"]["files"]["_data/site.yml"]
+        site = self.world.repos["beta/site-test"]["files"]["_data/site.yml"]
         self.assertIn(f'turnstile_sitekey: "{ks.FLEET_SITEKEY}"', site)
         self.assertEqual((self.world.rc_repos[0]["form_challenge"], self.world.rc_repos[0]["turnstile_sitekey"]), ("turnstile", ""))
 
@@ -539,12 +542,12 @@ class KickstartTest(unittest.TestCase):
         for f in Path(self.tmp.name, "state").iterdir():  # the other laptop has no record
             f.unlink()
         clone = Path(self.tmp.name, "astrid", "site-test")
-        code, out, writes = self.kick("kampadmin", "--self-service", "--clone-to", str(clone), env={})
+        code, out, writes = self.kick("beta", "--self-service", "--clone-to", str(clone), env={})
         self.assertEqual(code, 0, out)
         self.assertIn("filled by a teammate", out)
         self.assertNotIn("cmd git push", self.names(writes))
         self.assertTrue(clone.joinpath("wrangler.jsonc").exists())
-        code, out, writes = self.kick("kampadmin", "--self-service", "--clone-to", str(clone), env={}, tenant="other")
+        code, out, writes = self.kick("beta", "--self-service", "--clone-to", str(clone), env={}, tenant="other")
         self.assertEqual(code, 1)
         self.assertIn("filled for another scope", out)
         self.assertNotIn("cmd rp repo add", self.names(writes))
@@ -602,7 +605,7 @@ class KickstartTest(unittest.TestCase):
         code, out, writes = self.kick()
         self.assertEqual(code, 1)
         self.assertIn("✗ deploy", out)
-        self.assertIn("concluded failure: https://github.com/dentai-org/site-test/actions/runs/", out)
+        self.assertIn("concluded failure: https://github.com/alpha-org/site-test/actions/runs/", out)
         self.assertNotIn("cmd rp repo add", self.names(writes))
         code, out, writes = self.kick()
         self.assertEqual(code, 0, out)
@@ -639,7 +642,7 @@ class KickstartTest(unittest.TestCase):
     def test_adopted_site_without_template_data_file(self):
         """An adopted non-template site (Astro, no _data/site.yml) re-runs cleanly and keeps its bot check."""
         self.kick()
-        del self.world.repos["dentai-org/site-test"]["files"]["_data/site.yml"]
+        del self.world.repos["alpha-org/site-test"]["files"]["_data/site.yml"]
         self.forget_record()
         code, out, writes = self.kick("--adopt")
         self.assertEqual(code, 0, out)
@@ -647,7 +650,7 @@ class KickstartTest(unittest.TestCase):
 
     def test_adopted_repo_without_workflow_is_refused(self):
         self.kick()
-        del self.world.repos["dentai-org/site-test"]["files"][".github/workflows/deploy.yml"]
+        del self.world.repos["alpha-org/site-test"]["files"][".github/workflows/deploy.yml"]
         code, out, writes = self.kick("--adopt")
         self.assertEqual((code, writes), (1, []))
         self.assertIn("has no .github/workflows/deploy.yml: copy it from replypen/site-template", out)
@@ -656,16 +659,16 @@ class KickstartTest(unittest.TestCase):
         """No --tenant ⇒ the project's own site: form posts to /forms/<project>, mirror at project scope."""
         code, out, _ = self.kick(tenant=None)
         self.assertEqual(code, 0, out)
-        site = yaml.safe_load(self.world.repos["dentai-org/site-test"]["files"]["_data/site.yml"])
-        self.assertEqual(site["contact_form_action"], "https://app.replypen.com/forms/dentai")
-        self.assertEqual({tuple(s) for s in self.world.rp_scopes}, {("--project", "dentai", "--scope", "project")})
-        self.assertIn("rp --project dentai --scope project project chat send", out)
+        site = yaml.safe_load(self.world.repos["alpha-org/site-test"]["files"]["_data/site.yml"])
+        self.assertEqual(site["contact_form_action"], "https://app.replypen.com/forms/alpha")
+        self.assertEqual({tuple(s) for s in self.world.rp_scopes}, {("--project", "alpha", "--scope", "project")})
+        self.assertIn("rp --project alpha --scope project project chat send", out)
 
     def test_org_forbidding_classic_pats_falls_back_to_the_gh_login(self):
         self.world.no_classic_pat = True
         code, out, _ = self.kick()
         self.assertEqual(code, 0, out)
-        self.assertIn(self.world.repos["dentai-org/site-test"]["id"], self.world.install[1])
+        self.assertIn(self.world.repos["alpha-org/site-test"]["id"], self.world.install[1])
 
     def test_org_where_no_token_may_edit_app_repos_continues_with_a_hint(self):
         self.world.no_classic_pat = self.world.no_user_installations = True
@@ -685,7 +688,7 @@ class KickstartTest(unittest.TestCase):
     def test_scope_is_explicit(self):
         for argv in ([], ["--tenant", "t", "--project-scope"]):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                ks.parse_args(["dentai-org", "test", "--project", "dentai", *argv])
+                ks.parse_args(["alpha-org", "test", "--project", "alpha", *argv])
 
     def test_rerun_skips_done_steps(self):
         self.kick()
@@ -696,7 +699,7 @@ class KickstartTest(unittest.TestCase):
             "cmd gh secret set", "cmd gh variable set", "cmd rp dev mirror",
             "POST /browser-rendering/screenshot", "POST /browser-rendering/screenshot"])
         self.assertIn("already succeeded", out)
-        self.assertIn("Worker site-test exists, created by this machine for dentai-org/site-test", out)
+        self.assertIn("Worker site-test exists, created by this machine for alpha-org/site-test", out)
 
     def test_dry_run_without_credentials_writes_nothing(self):
         world_run = self.world.run
@@ -705,16 +708,16 @@ class KickstartTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(writes, [])
         self.assertIn("(dry-run) would POST /repos/replypen/site-template/generate", out)
-        self.assertIn("(dry-run) would $ gh secret set CLOUDFLARE_API_TOKEN --repo dentai-org/site-test "
+        self.assertIn("(dry-run) would $ gh secret set CLOUDFLARE_API_TOKEN --repo alpha-org/site-test "
                       "< $CF_SITES_DEPLOY_TOKEN", out)
-        self.assertIn("(dry-run) would $ rp --project dentai --tenant test project repo add name=site", out)
+        self.assertIn("(dry-run) would $ rp --project alpha --tenant test project repo add name=site", out)
         self.assertIn("result  dry-run", out)
 
     def test_dry_run_with_credentials_reads_but_never_writes(self):
         self.kick()
         self.world.deploy_outcomes = ["failure"]
-        self.world.repos["dentai-org/site-test"]["sha"] = "c" * 40  # new head, not yet deployed
-        self.world.start_run("dentai-org/site-test")
+        self.world.repos["alpha-org/site-test"]["sha"] = "c" * 40  # new head, not yet deployed
+        self.world.start_run("alpha-org/site-test")
         code, out, writes = self.kick("--dry-run")
         self.assertEqual((code, writes), (0, []))
         self.assertIn("(dry-run) would $ gh workflow run deploy.yml --ref main", out)
@@ -733,7 +736,7 @@ class KickstartTest(unittest.TestCase):
         code, out, _ = self.kick("--teardown", "site-test")
         self.assertEqual(code, 0, out)
         self.assertEqual((self.world.scripts, self.world.rc_repos, self.world.install[1]), ({}, [], set()))
-        parked = [n for n in self.world.repos if n.startswith("dentai-org/site-test-teardown-")]
+        parked = [n for n in self.world.repos if n.startswith("alpha-org/site-test-teardown-")]
         self.assertEqual(len(parked), 1)
         self.assertTrue(self.world.repos[parked[0]]["archived"])
         self.assertEqual(self.world.repos[parked[0]]["secrets"], {})  # no deploy token left behind
@@ -747,19 +750,19 @@ class KickstartTest(unittest.TestCase):
         self.kick()
         code, out, writes = self.kick("wrong-org", "--teardown", "site-test")
         self.assertEqual((code, writes), (1, []))
-        self.assertIn("this machine created Worker site-test for dentai-org/site-test, not wrong-org/site-test", out)
+        self.assertIn("this machine created Worker site-test for alpha-org/site-test, not wrong-org/site-test", out)
         self.assertIn("site-test", self.world.scripts)
 
     def test_fork_with_the_same_history_cannot_tear_down_or_adopt_the_worker(self):
         """A fork/copy keeps every commit and the Worker serves its revision marker; neither proves anything."""
         self.kick()
-        self.world.repos["another-org/site-test"] = dict(self.world.repos["dentai-org/site-test"], id=4242)
+        self.world.repos["another-org/site-test"] = dict(self.world.repos["alpha-org/site-test"], id=4242)
         for extra in (("--teardown", "site-test"), ("--teardown", "site-test", "--force-orphan"), ("--adopt",)):
             with self.subTest(extra=extra):
                 code, out, writes = self.kick("another-org", *extra)
                 self.assertEqual((code, writes), (1, []))
-                self.assertIn("for dentai-org/site-test, not another-org/site-test", out)
-        self.assertEqual(self.world.live["site-test"][0], "dentai-org/site-test")
+                self.assertIn("for alpha-org/site-test, not another-org/site-test", out)
+        self.assertEqual(self.world.live["site-test"][0], "alpha-org/site-test")
 
     def test_teardown_missing_repo_is_an_error_not_acceptance(self):
         self.world.scripts["site-test"] = "tag0"  # Worker without record, no repo
@@ -798,24 +801,24 @@ class KickstartTest(unittest.TestCase):
         code, out, writes = self.kick("another-org")
         self.assertEqual((code, writes), (1, []))
         self.assertIn("✗ preflight", out)
-        self.assertIn("for dentai-org/site-test, not another-org/site-test", out)
+        self.assertIn("for alpha-org/site-test, not another-org/site-test", out)
 
     def test_existing_repo_without_record_needs_adopt(self):
         self.kick()
         Path(self.tmp.name, "state", f"{ACC}-site-test.json").write_text(json.dumps(
-            {"account": ACC, "worker": "site-test", "repo": "dentai-org/site-test"}))  # Worker claim, no repo_id
+            {"account": ACC, "worker": "site-test", "repo": "alpha-org/site-test"}))  # Worker claim, no repo_id
         code, out, writes = self.kick()
         self.assertEqual((code, writes), (1, []))
         self.assertIn("is not a kickstart from this machine; pass --adopt", out)
 
     def test_teardown_stops_deploys_before_deleting_anything(self):
         self.kick()
-        queued = self.world.start_run("dentai-org/site-test", delay=5)  # would recreate the Worker later
+        queued = self.world.start_run("alpha-org/site-test", delay=5)  # would recreate the Worker later
         code, out, writes = self.kick("--teardown", "site-test")
         self.assertEqual(code, 0, out)
         names = self.names(writes)
-        disable, cancel = (names.index("PUT /repos/dentai-org/site-test/actions/workflows/deploy.yml/disable"),
-                           names.index(f"POST /repos/dentai-org/site-test/actions/runs/{queued['id']}/cancel"))
+        disable, cancel = (names.index("PUT /repos/alpha-org/site-test/actions/workflows/deploy.yml/disable"),
+                           names.index(f"POST /repos/alpha-org/site-test/actions/runs/{queued['id']}/cancel"))
         first_delete = min(i for i, n in enumerate(names) if n.startswith(("DELETE", "cmd rp repo rm")))
         self.assertLess(disable, cancel)
         self.assertLess(cancel, first_delete)
@@ -825,18 +828,18 @@ class KickstartTest(unittest.TestCase):
 
     def test_teardown_finds_an_active_run_behind_a_page_of_finished_ones(self):
         self.kick()
-        old = self.world.start_run("dentai-org/site-test", delay=99)
+        old = self.world.start_run("alpha-org/site-test", delay=99)
         for _ in range(120):  # newer, finished history pushes the active run off the first page
-            done = self.world.start_run("dentai-org/site-test")
+            done = self.world.start_run("alpha-org/site-test")
             done |= {"status": "completed", "conclusion": "success"}
         code, out, writes = self.kick("--teardown", "site-test")
         self.assertEqual(code, 0, out)
-        self.assertIn(f"POST /repos/dentai-org/site-test/actions/runs/{old['id']}/cancel", self.names(writes))
+        self.assertIn(f"POST /repos/alpha-org/site-test/actions/runs/{old['id']}/cancel", self.names(writes))
         self.assertEqual(old["conclusion"], "cancelled")
 
     def test_teardown_catches_a_run_that_moves_on_between_status_queries(self):
         self.kick()
-        run = self.world.start_run("dentai-org/site-test", delay=99)
+        run = self.world.start_run("alpha-org/site-test", delay=99)
         run |= {"status": "waiting", "hold": True}
 
         def move_on(status):  # waiting → in_progress just before the "waiting" query is answered
@@ -845,7 +848,7 @@ class KickstartTest(unittest.TestCase):
         self.world.before_list = (move_on,)
         code, out, writes = self.kick("--teardown", "site-test")
         self.assertEqual(code, 0, out)
-        self.assertIn(f"POST /repos/dentai-org/site-test/actions/runs/{run['id']}/cancel", self.names(writes))
+        self.assertIn(f"POST /repos/alpha-org/site-test/actions/runs/{run['id']}/cancel", self.names(writes))
         self.assertEqual(run["conclusion"], "cancelled")
 
     def test_refused_provisioning_leaves_no_record_a_teardown_would_trust(self):
@@ -867,12 +870,12 @@ class KickstartTest(unittest.TestCase):
         before = record.read_text()
         code, out, writes = self.kick("another-org")
         self.assertEqual((code, writes), (1, []))
-        self.assertIn("for dentai-org/site-test, not another-org/site-test", out)
+        self.assertIn("for alpha-org/site-test, not another-org/site-test", out)
         self.assertEqual(record.read_text(), before)
 
     def test_teardown_aborts_while_a_run_will_not_stop(self):
         self.kick()
-        self.world.start_run("dentai-org/site-test", delay=99)["stuck"] = True
+        self.world.start_run("alpha-org/site-test", delay=99)["stuck"] = True
         code, out, writes = self.kick("--teardown", "site-test")
         self.assertEqual(code, 1)
         self.assertIn("✗ deploys — deploy runs still active", out)
@@ -897,7 +900,7 @@ class KickstartTest(unittest.TestCase):
             if cmd[:3] == ["gh", "secret", "set"]:
                 raise ks.StepFailed(f"env: {env['GH_SITE_PROVISIONING_PAT']} {env['CF_SITES_DEPLOY_TOKEN']}")
             return world_run(cmd, **kw)
-        args = ks.parse_args(["dentai-org", "test", "--project", "dentai", "--tenant", "test",
+        args = ks.parse_args(["alpha-org", "test", "--project", "alpha", "--tenant", "test",
                               "--out", self.tmp.name, "--state-dir", self.tmp.name + "/state"])
         k = ks.Kickstart(args, http=self.world, run=leaky, sleep=lambda s: None, env=env)
         out = io.StringIO()
@@ -912,13 +915,13 @@ class KickstartTest(unittest.TestCase):
                 self.world = World()
                 code, out, _ = self.kick("--name", name)
                 self.assertEqual(code, 0, out)
-                site = yaml.safe_load(self.world.repos["dentai-org/site-test"]["files"]["_data/site.yml"])
+                site = yaml.safe_load(self.world.repos["alpha-org/site-test"]["files"]["_data/site.yml"])
                 self.assertEqual(site["name"], name)
                 self.forget_record()
 
     def test_bad_slugs_are_rejected(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            ks.parse_args(["dentai-org", "Bad Slug", "--project", "dentai", "--tenant", "t"])
+            ks.parse_args(["alpha-org", "Bad Slug", "--project", "alpha", "--tenant", "t"])
 
     def test_transient_503_is_retried(self):
         self.kick()

@@ -70,7 +70,7 @@ section of the report's `README.md`): keep row numbers stable, or regenerate the
 - **The tenant** gets a **link**, not a file (opening a downloaded HTML file is a hurdle for a non-technical owner),
   once the owner agrees, next to the findability report. It shows only the tenant's own public site:
   ```bash
-  uv run $KIT/scripts/publish_report.py <report dir> --org <hosting.json key> --slug $T   # prints the address
+  uv run $KIT/scripts/publish_report.py <report dir> --fleet $FLEET --org $ORG --slug $T   # prints the address
   ```
   An unlisted, noindex Worker on the company's sites account (`report-$T-<random>.$SUB.workers.dev`), images as
   separate lazy-loaded WebP (a phone shows the first rows at once). A republish keeps the address
