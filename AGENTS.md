@@ -19,9 +19,10 @@ Rules:
 - Install check: `pnpm dlx skills add replypen/replypen-skills -s replypen-core -y` in a scratch
   dir yields `.agents/skills/replypen-core/` and a `skills-lock.json` entry.
 
-- `skills/website-dev/scripts/check_page.py` is a byte-identical copy of ReplyPen's host-side
-  `skills/website/scripts/check_page.py` (what the chat agent runs): change it there first, then
-  copy; `cmp` the two before committing.
-  `website-dev` §Rules mirrors that host skill's `SKILL.md` §Rules: change one, align the other.
+- **Website twin.** ReplyPen's private host skill `skills/website` (sibling checkout `../replypen`) is what
+  the chat agent does in a run (no build or push: diff hand-over, preview card); `website-dev` is what a
+  coding agent with a site checkout does. Shared, so change both in one task: `check_page.py` stays
+  byte-identical (host side first; its `skills/website/tests/test_twin.py` fails on drift) and §Rules
+  state the same editorial rules. Site facts live in the site's `AGENTS.md`, read by both.
 
 Commit logical changes to `main`.
