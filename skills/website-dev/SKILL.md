@@ -89,3 +89,5 @@ it wins. ReplyPen's chat agent reads only that `AGENTS.md`; it cannot build, you
   CSS assets or JavaScript behaviour: the browser look in step 6 stays required.
 - Build passes but the page 404s locally: check the page's `permalink` against the site's URL style
   (with or without trailing slash) in AGENTS.md.
+- Reviewing how ReplyPen chat site edits went (slow, orphaned or declined changes) is operator maintenance:
+  [references/chat-runs.md](references/chat-runs.md).
