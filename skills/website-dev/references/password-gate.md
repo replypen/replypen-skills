@@ -43,5 +43,7 @@ branch without the secret answers 503, never open. It touches a live site, so it
 - A deploy carries the password of its own commit: an older branch preview keeps the old one until it
   redeploys. A branch cut before the gate went on is open until it merges `main`.
 - The password stays in git history; never reuse it anywhere else.
+- Secret scans (gitleaks pre-push) would flag it: `on` writes a `.gitleaks.toml` that allowlists only
+  `site-access.json`; a repo with its own `.gitleaks.toml` gets a note to add that path.
 - Each preview host needs its own `?toegang=` link (the cookie is per host); the browser prompt always works.
 - Gate on with no password in the file → every page 503, never open.

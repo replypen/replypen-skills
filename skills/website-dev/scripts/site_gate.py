@@ -44,8 +44,27 @@ SPARSE_GATED = (
 )
 
 
+LEAKS = ".gitleaks.toml"
+LEAKS_RULE = (
+    "# site_gate.py: the preview password in .github/workflows/site-access.json is deliberately in git (low stakes,\n"
+    f"# not access control): {DOC}\n"
+    "[extend]\nuseDefault = true\n\n[allowlist]\n"
+    "paths = ['''\\.github/workflows/site-access\\.json''']\n"
+)
+
+
+def allow_password_in_git(root: pathlib.Path) -> None:
+    """Secret scans (gitleaks pre-push) would block the deliberate password file: allowlist that one path."""
+    p = root / LEAKS
+    if not p.exists():
+        p.write_text(LEAKS_RULE)
+    elif "site-access" not in p.read_text():
+        print(f"note: {LEAKS} exists; add an allowlist path for {ACCESS} so secret scans accept it")
+
+
 def new_password(root: pathlib.Path) -> str:
-    slug = re.sub(r"[^a-z0-9]", "", root.resolve().name.removeprefix("site-").lower())[:12] or "site"
+    name = re.sub(r"-wt-.*$", "", root.resolve().name.removeprefix("site-").lower())  # a worktree's suffix
+    slug = re.sub(r"[^a-z0-9]", "", name)[:12] or "site"
     alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
     return f"{slug}-" + "".join(secrets.choice(alphabet) for _ in range(8))
 
@@ -83,6 +102,7 @@ def gate_on(root: pathlib.Path, password: str | None) -> None:
     deploy.write_text(d)
     wr.write_text(w.replace(ASSETS_GATED, WRANGLER_KEYS + ASSETS_GATED, 1))
     set_note(root, NOTE)
+    allow_password_in_git(root)
     print(f"gate on: {root} (password in {ACCESS})")
 
 
