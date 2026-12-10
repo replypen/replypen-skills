@@ -37,6 +37,10 @@ proposal.json (paths relative to the file):
                                                                    # row number → deep link url#r<row>
                    "where": "Startpagina"},                      # optional; the whole block is optional
   "findability": {"scores": "scores.json", "url": "https://…"},   # optional: findability-score's scores.json [old, new]
+  "monthly": {"sample": "sample.json", "url": "/voorstellen/vindbaarheid/"},   # optional, needs findability: the
+                                  # findability section becomes a teaser for the optional monthly report: today's
+                                  # measured tiles + a mail preview of an example report six months on (findability-
+                                  # service `fs.py sample`, same sample.json, rendered at url) + one button to it
   "credit": {"html": "<div class=\"made-by\">…</div>", "css": "/assets/made-by.css"},   # optional: the company's
                                   # required credit line (trusted markup, inserted before </body>; template comments
                                   # such as a site include's {%- comment -%} are dropped: this page is not rendered)
@@ -118,6 +122,30 @@ TEXT = {
         "desktop_alt": "Startpagina, versie {letter}, op een computer",
         "phone_alt": "Dezelfde startpagina op een gsm",
         "footer": "Voorstel van {by}. Alle teksten, foto's en gegevens komen van uw huidige website.",
+        "mo_eyebrow": "Optioneel: maandelijkse opvolging",
+        "mo_title": "Beter gevonden, en daarna elke maand opgevolgd",
+        "mo_lead": "De nieuwe site scoort nu al veel beter in onze test. Wilt u dat wij hem daarna blijven opvolgen? Dan krijgt u elke maand een korte brief: wat de site opbracht, wat we verbeterden en wat we voorstellen. U hoeft er niets voor te doen.",
+        "mo_start": "Uw startpunt",
+        "mo_measured": "gemeten",
+        "mo_example": "voorbeeld",
+        "mo_gets": "Elke maand in uw rapport",
+        "mo_items": ["{outcome}", "Uw plaats in Google voor de zoektermen die voor u tellen", "Of ChatGPT en andere AI-assistenten u noemen", "Wat we verbeterden, en wat we voorstellen (en wat het van u vraagt)"],
+        "mo_from": "Van", "mo_to": "Aan", "mo_subject": "Uw website in {report}",
+        "mo_hello": "Goeiemorgen,",
+        "mo_intro": "Hier is uw overzicht van {month}. Kort: meer mensen vinden u, en steeds meer van hen komen via de site.",
+        "mo_rank": "in Google voor “{term}” (was {was})",
+        "mo_out": "niet in top 20",
+        "mo_ai": "AI-antwoorden (zoals ChatGPT) noemen u",
+        "mo_of": "{n} van {of}",
+        "mo_todo_n": "{n} vragen",
+        "mo_todo": "Ons advies staat klaar: {asks}",
+        "mo_done": "Gedaan in {month}: {title}",
+        "mo_alt": "Voorbeeld van het maandrapport van {report}: {n} {outcome}, plaats {rank} voor {term}, genoemd in {ai} AI-antwoorden",
+        "mo_cta": "Bekijk het voorbeeldrapport",
+        "mo_date": "{d} {m} {y}", "mo_months": ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"],
+        "mo_when": "Dezelfde test op uw huidige site en de nieuwe, gemeten op {date}.",
+        "mo_live": "De nieuwe site met zoekmachines aan, zoals bij de livegang.",
+        "mo_note": "Een voorbeeld na zes maanden, geen belofte. Uw gemeten scores zijn het vertrekpunt; alle metingen punt per punt staan er ook in.",
     },
     "en": {
         "dec": ".",
@@ -183,6 +211,30 @@ TEXT = {
         "desktop_alt": "Home page, version {letter}, on a computer",
         "phone_alt": "The same home page on a phone",
         "footer": "Proposal by {by}. All texts, photos and facts come from your current website.",
+        "mo_eyebrow": "Optional: monthly follow-up",
+        "mo_title": "Found better, then followed up every month",
+        "mo_lead": "The new site already scores much better in our test. Want us to keep looking after it? You then get a short letter every month: what the site brought in, what we improved and what we propose. Nothing to do on your side.",
+        "mo_start": "Your starting point",
+        "mo_measured": "measured",
+        "mo_example": "example",
+        "mo_gets": "Every month in your report",
+        "mo_items": ["{outcome}", "Your Google position for the search terms that matter to you", "Whether ChatGPT and other AI assistants mention you", "What we improved, and what we propose (and what it asks of you)"],
+        "mo_from": "From", "mo_to": "To", "mo_subject": "Your website in {report}",
+        "mo_hello": "Good morning,",
+        "mo_intro": "Here is your overview of {month}. In short: more people find you, and more of them come through the site.",
+        "mo_rank": "in Google for “{term}” (was {was})",
+        "mo_out": "not in top 20",
+        "mo_ai": "AI answers (such as ChatGPT) mention you",
+        "mo_of": "{n} of {of}",
+        "mo_todo_n": "{n} questions",
+        "mo_todo": "Our advice is ready: {asks}",
+        "mo_done": "Done in {month}: {title}",
+        "mo_alt": "Example monthly report for {report}: {n} {outcome}, position {rank} for {term}, mentioned in {ai} AI answers",
+        "mo_cta": "See the example report",
+        "mo_date": "{m} {d}, {y}", "mo_months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+        "mo_when": "The same test on your current site and the new one, measured on {date}.",
+        "mo_live": "The new site with search engines on, as at go-live.",
+        "mo_note": "An example after six months, not a promise. Your measured scores are the starting point; every measurement is in it too.",
     },
 }
 DESKTOP = (1280, 800)
@@ -462,6 +514,104 @@ def findability(fx: dict, base: Path, t: dict, measured: str = "") -> str:
 </section>"""
 
 
+
+def long_date(iso: str, t: dict) -> str:
+    try:
+        y, m, d = (int(x) for x in iso.split("-"))
+    except ValueError:
+        return iso
+    return t["mo_date"].format(d=d, m=t["mo_months"][m - 1], y=y)
+
+
+def _mini(vals: list, kind: str, w: int = 120, h: int = 44) -> str:
+    """Tiny example chart for the mail preview: hollow (= example) bars or rank points."""
+    n = len(vals)
+    xs = [8 + i * (w - 16) / max(n - 1, 1) for i in range(n)]
+    if kind == "bars":
+        mx = max(max(vals), 1)
+        return "".join(f'<rect x="{x - 5:.1f}" y="{40 - max(2, v / mx * 34):.1f}" width="10" height="{max(2, v / mx * 34):.1f}" '
+                       f'rx="2" class="{"mb2" if i == n - 1 else "mb1"}"/>' for i, (x, v) in enumerate(zip(xs, vals)))
+    y = lambda p: 4 + (p - 1) / 19 * 36  # noqa: E731
+    pts = [(x, y(v)) for x, v in zip(xs, vals) if v]
+    line = '<polyline class="mln" points="' + " ".join(f"{a:.1f},{b:.1f}" for a, b in pts) + '"/>'
+    return line + "".join(f'<circle cx="{a:.1f}" cy="{b:.1f}" r="{4 if i == len(pts) - 1 else 2.5}" class="mpt"/>'
+                          for i, (a, b) in enumerate(pts))
+
+
+def _dots(n: int, of: int) -> str:
+    return "".join(f'<circle cx="{8 + i * 18}" cy="10" r="6" class="{"md1" if i < n else "md0"}"/>' for i in range(of))
+
+
+def monthly(mo: dict, fx: dict, spec: dict, base: Path, t: dict) -> str:
+    """The findability section as a teaser for the optional monthly report (sample.json: findability-service)."""
+    sm = json.loads((base / mo["sample"]).read_text())
+    old, new = json.loads((base / fx["scores"]).read_text())[:2]
+    ot, nt = old.get("totals", {}), new.get("totals", {})
+    os_, ns = old.get("speed") or {}, new.get("speed") or {}
+    ms = sm["months"]
+    last, first = ms[-1], ms[0]
+    term = sm["main_term"]
+    month = sm.get("month_long", last["label"])
+    rank, was = last["rankings"].get(term), first["rankings"].get(term)
+    if not rank:
+        sys.exit(f"monthly: main_term {term!r} needs a place in the last month")
+    n_ai, of_ai = last["ai_mentions"]
+    outcome = sm["outcome"]["line"].format(month=month)
+
+    def tile(label, a, b, unit="", delta=""):
+        chip = f'<p class="chip">{e(delta)}</p>' if delta else ""
+        return (f'<div class="tile"><p class="tl">{e(label)}</p><p class="tv">{fromto(a, b, t, unit, labels=True)}</p>'
+                f'{chip}</div>')
+    tiles = tile(t["fx_google"], ot["google"], nt["google"], delta=t["fx_up"].format(n=nt["google"] - ot["google"])
+                 if nt["google"] > ot["google"] else "")
+    tiles += tile(t["fx_ai"], ot["ai"], nt["ai"], delta=t["fx_up"].format(n=nt["ai"] - ot["ai"]) if nt["ai"] > ot["ai"] else "")
+    if os_.get("lcp_s") and ns.get("lcp_s") and os_.get("source") == ns.get("source"):
+        lo, ln = round(os_["lcp_s"], 1), round(ns["lcp_s"], 1)
+        tiles += tile(t["fx_lcp"], num(lo, 1), num(ln, 1), "s", t["fx_faster"].format(n=num(lo - ln, 1)) if lo > ln else "")
+    rows = [(str(last["bookings"]), outcome, f'<svg viewBox="0 0 120 44" aria-hidden="true">{_mini([m["bookings"] for m in ms], "bars")}</svg>'),
+            (f"#{rank}", t["mo_rank"].format(term=term, was=f"#{was}" if was else t["mo_out"]),
+             f'<svg viewBox="0 0 120 44" aria-hidden="true">{_mini([m["rankings"].get(term) for m in ms], "rank")}</svg>'),
+            (t["mo_of"].format(n=n_ai, of=of_ai), t["mo_ai"],
+             f'<svg viewBox="0 0 {of_ai * 18} 20" aria-hidden="true">{_dots(n_ai, of_ai)}</svg>')]
+    nexts = sm.get("next") or []
+    mrows = "".join(f'<div class="mrow"><span class="n">{e(a)}</span><span class="t">{e(b)}</span>{c}</div>' for a, b, c in rows)
+    if nexts:
+        asks = " · ".join(q["ask"] for q in nexts if q.get("ask"))
+        mrows += (f'<div class="mrow todo"><span class="n">{e(t["mo_todo_n"].format(n=len(nexts)))}</span>'
+                  f'<span class="t">{e(t["mo_todo"].format(asks=asks))}</span><span></span></div>')
+    done = (sm.get("done") or [{}])[0].get("title")
+    fade = f'<p class="fade">{e(t["mo_done"].format(month=month, title=done))}</p>' if done else ""
+    alt = t["mo_alt"].format(report=sm["report"], n=last["bookings"], outcome=outcome, rank=rank, term=term,
+                             ai=t["mo_of"].format(n=n_ai, of=of_ai))
+    url = str(mo["url"])  # a sibling page behind the same gate: same tab; elsewhere: ext() (https, new tab)
+    cta = (f'<a class="btn big" href="{e(url)}">{e(t["mo_cta"])}</a>' if url.startswith("/") and not url.startswith("//")
+           else ext(url, t["mo_cta"], t, "btn big"))
+    live = t["mo_live"] if new.get("assume_indexable") else ""
+    items = "".join(f"<li>{e(x.format(outcome=sm['outcome'].get('item', sm['outcome'].get('title', outcome))))}</li>" for x in t["mo_items"])
+    return f"""<section class="blok mo" aria-labelledby="fx-t">
+  <p class="letter">{e(t['mo_eyebrow'])}</p>
+  <h2 id="fx-t">{e(t['mo_title'])}</h2>
+  <p class="lead">{e(t['mo_lead'])}</p>
+  <div class="mo-grid">
+    <div class="mo-mail">
+      <div class="mail" role="img" aria-label="{e(alt)}">
+        <span class="tagx">{e(t['mo_example'])}</span>
+        <div class="hd"><span><b>{e(t['mo_from'])}</b> {e(spec.get('by', ''))}</span><span><b>{e(t['mo_to'])}</b> {e(spec['tenant'])}</span>
+        <span class="su">{e(t['mo_subject'].format(report=sm['report']))}</span></div>
+        <div class="bd"><p>{e(t['mo_hello'])}</p><p>{e(t['mo_intro'].format(month=month))}</p>{mrows}{fade}</div>
+      </div>
+      <p class="knoppen">{cta}</p>
+      <p class="tn">{e(t['mo_note'])}</p>
+    </div>
+    <div class="mo-start">
+      <div class="mo-h"><h3 class="sm">{e(t['mo_start'])}</h3><span class="tagm">{e(t['mo_measured'])}</span></div>
+      <div class="tiles">{tiles}</div>
+      <p class="tn">{e(t['mo_when'].format(date=long_date(old.get('date', ''), t)))}{(' ' + e(live)) if live else ''}</p>
+      <h3 class="sm">{e(t['mo_gets'])}</h3><ul class="check">{items}</ul>
+    </div>
+  </div>
+</section>"""
+
 CSS = """
 :root{--bg:#fff;--ink:#1c2430;--soft:#566070;--line:#e3e7ed;--edge:#7d8796;--tint:#f5f7fa;--brand:%(brand)s;--plus:#2f7a35;--min:#a3261b}
 *{box-sizing:border-box}
@@ -603,7 +753,28 @@ dialog .views{display:inline-flex;padding:3px;border:1px solid var(--line);borde
 dialog .views button{font:inherit;font-size:15px;font-weight:650;border:0;background:transparent;color:var(--soft);border-radius:999px;padding:6px 14px;min-height:36px;cursor:pointer}
 dialog .views [aria-pressed="true"]{background:var(--brand);color:#fff}
 footer{color:var(--soft);font-size:14px;padding:48px 0 40px;border-top:1px solid var(--line);margin-top:48px}
+.mo-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-areas:"start mail";gap:36px;align-items:start}
+.mo-mail{grid-area:mail}.mo-start{grid-area:start}
+.mo-start .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.mo-start .tl{min-height:0}
+.mo-h{display:flex;align-items:center;gap:8px;margin:0 0 8px}.mo-h .sm{margin:0}
+.tagm,.tagx{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border-radius:999px;padding:1px 9px;white-space:nowrap}
+.tagm{color:#fff;background:var(--ink)}.tagx{color:var(--soft);border:1px dashed var(--edge);background:#fff}
+.mail{border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:0 10px 30px rgba(28,36,48,.10);overflow:hidden;position:relative}
+.mail .tagx{position:absolute;top:12px;right:14px}
+.mail .hd{background:var(--tint);border-bottom:1px solid var(--line);padding:12px 18px;font-size:14px;color:var(--soft);display:grid;gap:2px}
+.mail .hd b{color:var(--ink);font-weight:650}.mail .su{font-size:16px;color:var(--ink);font-weight:700;margin-top:4px}
+.mail .bd{padding:16px 18px 4px}.mail .bd p{margin:0 0 10px;font-size:16px}
+.mrow{display:grid;grid-template-columns:96px minmax(0,1fr) 112px;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.mrow .n{font-size:28px;font-weight:800;color:var(--brand);line-height:1;letter-spacing:-.02em;white-space:nowrap}
+.mrow .t{font-weight:600;font-size:15px;line-height:1.3}.mrow svg{width:112px;height:auto;display:block;overflow:visible}
+.mrow.todo .n{font-size:18px;color:var(--ink)}.mrow.todo .t{font-weight:500;color:var(--soft)}
+.mail .fade{color:var(--soft);border-top:1px solid var(--line);padding-top:10px;max-height:2.6em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 30%%,transparent);mask-image:linear-gradient(#000 30%%,transparent)}
+.mb1{fill:#fff;stroke:var(--brand);stroke-width:1.5;stroke-dasharray:3 2}.mb2{fill:#fff;stroke:var(--brand);stroke-width:2.5}
+.mln{fill:none;stroke:var(--brand);stroke-width:2;stroke-dasharray:5 3}.mpt{fill:#fff;stroke:var(--brand);stroke-width:2}
+.md1{fill:var(--brand)}.md0{fill:#fff;stroke:#b7bfca;stroke-width:2}
+.mo .knoppen{margin-top:18px}
 @media (max-width:900px){
+  .mo-grid{grid-template-columns:1fr;grid-template-areas:"mail" "start";gap:28px}
   .hero{grid-template-columns:1fr;grid-template-areas:"head" "pic" "rest";row-gap:20px}
   .hero-head .knoppen{margin-bottom:4px}
   .richtingen{grid-template-columns:1fr}
@@ -620,6 +791,12 @@ footer{color:var(--soft);font-size:14px;padding:48px 0 40px;border-top:1px solid
   dialog .bar>span:first-child{display:none}
   dialog .bar-r{margin-left:auto}
   .hero-head .btn.big,.hero-head .btn-alt.big{width:100%%;justify-content:center}
+  .mo-start .tiles{grid-template-columns:1fr}
+  .mo-start .tile{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:10px 14px}
+  .mo-start .tl{flex:1 1 120px}.mo-start .tv{margin:0}.mo-start .chip{margin:0}
+  .mrow{grid-template-columns:78px minmax(0,1fr) 64px;gap:10px}.mrow .n{font-size:22px}.mrow svg{width:64px}
+  .mrow.todo .n{font-size:16px}
+  .mo .btn.big{width:100%%;justify-content:center}
 }
 """
 
@@ -668,7 +845,8 @@ def build(spec_path: Path, out: Path, url_base: str | None = None) -> Path:
         h, dlg = hero(first, imgs, t, spec.get("fixes", []), spec.get("findability"), base, ba.get("url"))
         body.append(h)
         dialogs.append(dlg)
-        body.append(findability(spec.get("findability"), base, t))
+        fx, mo = spec.get("findability"), spec.get("monthly")
+        body.append(monthly(mo, fx, spec, base, t) if mo and fx else findability(fx, base, t))
         body.append(before_after(ba, imgs, t))
         if rest:
             cards = []
@@ -694,7 +872,8 @@ def build(spec_path: Path, out: Path, url_base: str | None = None) -> Path:
             dialogs.append(dlg)
         body.append(f'<div class="richtingen" style="--n:{len(dirs)};margin-top:28px">{"".join(cards)}</div>')
         body.append(before_after(spec.get("before_after"), imgs, t, measured))
-        body.append(findability(spec.get("findability"), base, t, measured))
+        fx, mo = spec.get("findability"), spec.get("monthly")
+        body.append(monthly(mo, fx, spec, base, t) if mo and fx else findability(fx, base, t, measured))
 
     title = t["title_primary"] if layout == "primary" else t["title_equal"]
     title = spec.get("text", {}).get("title", title)

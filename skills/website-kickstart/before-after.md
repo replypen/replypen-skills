@@ -74,6 +74,7 @@ section of the report's `README.md`): keep row numbers stable, or regenerate the
   uv run $KIT/scripts/publish_report.py <report dir> --fleet $FLEET --org $ORG --slug $T --into <site>/voorstellen/voor-na
   uv run $KIT/scripts/publish_report.py <page>.html --fleet $FLEET --org $ORG --slug $T-vindbaarheid --into <site>/voorstellen/vindbaarheid
   ```
+  (`<page>.html` = findability-score's report, or with a monthly teaser findability-service `fs.py sample` output).
   then commit them with the proposal page (branch → PR). The pages get the site's credit line; `proposal_page.py`
   keeps these sub-folders when it rebuilds. Images are separate lazy-loaded WebP (a phone shows the first rows at once).
   No proposal page yet: without `--into` it goes to an unlisted noindex Worker (`report-$T-<random>.$SUB.workers.dev`,

@@ -120,3 +120,30 @@ def test_proposal_page_puts_before_after_up_front_and_zooms_computer_and_phone(t
     assert 'width="1280" height="3000"' in html  # laid out at its CSS size
     assert "comment" not in html and '<div class="made-by">x</div>' in html  # the credit, without template syntax
     assert "Vindbaar in AI‑assistenten" in html  # never breaks at its hyphen
+
+
+def test_proposal_page_monthly_teaser_replaces_findability_section(tmp_path):
+    import json
+    page = _load("proposal_page")
+    (tmp_path / "scores.json").write_text(json.dumps([
+        {"totals": {"google": 60, "ai": 50}, "speed": {"source": "lh", "lcp_s": 2.8}},
+        {"totals": {"google": 90, "ai": 95}, "speed": {"source": "lh", "lcp_s": 2.1}}]))
+    month = lambda label, b, r, ai: {"label": label, "bookings": b, "rankings": {"kamp Gent": r}, "ai_mentions": [ai, 6]}  # noqa: E731
+    (tmp_path / "sample.json").write_text(json.dumps({
+        "report": "juni 2027", "month_long": "juni", "main_term": "kamp Gent",
+        "outcome": {"title": "Inschrijvingen", "item": "Hoeveel kinderen online inschreven",
+                    "line": "kinderen schreven in {month} online in"},
+        "months": [month("dec", 0, None, 0), month("jan", 5, 14, 1), month("jun", 31, 3, 4)],
+        "next": [{"title": "Foto", "ask": "1 foto doorsturen"}], "done": [{"title": "Kamppagina aangevuld"}]}))
+    spec = {"tenant": "Kamp Test", "by": "Acme", "lang": "nl", "layout": "equal",
+            "directions": [{"letter": "A", "name": "A", "url": "https://a.example/"}],
+            "findability": {"scores": "scores.json", "url": "https://fx.example/"},
+            "monthly": {"sample": "sample.json", "url": "/voorstellen/vindbaarheid/"}}
+    (tmp_path / "proposal.json").write_text(json.dumps(spec))
+    html = page.build(tmp_path / "proposal.json", tmp_path / "out", "").read_text()
+    assert html.count('id="fx-t"') == 1 and "Optioneel: maandelijkse opvolging" in html  # the hero's anchor still lands
+    assert '<a class="btn big" href="/voorstellen/vindbaarheid/">Bekijk het voorbeeldrapport</a>' in html  # same gate, same tab
+    assert "kinderen schreven in juni online in" in html and "Hoeveel kinderen online inschreven" in html  # its words
+    assert "(was niet in top 20)" in html and "4 van 6" in html and "1 foto doorsturen" in html
+    assert "geen belofte" in html
+    assert "Het volledige rapport, punt per punt" not in html  # the old findability section is replaced, not added

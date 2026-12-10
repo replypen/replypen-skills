@@ -182,7 +182,11 @@ tenant's field, still classy. The wrapper sets the depth (home only, or the main
   docstring; regenerate, never hand-edit). Per direction: letter + short name, desktop shot with the phone overlapping,
   "waar komt dit vandaan", 2-3 honest pluses and minuses, open link (`?toegang=` on other preview hosts: the gate
   cookie is per host). Plus, when measured: before vs after of A ([before-after.md](before-after.md)) and the
-  findability gain (findability-score `scores.json`), each with a link to the full report. **No judge or council
+  findability gain (findability-score `scores.json`), each with a link to the full report. To sell the optional
+  monthly report too, add `monthly` to the spec: that section becomes a teaser (today's measured tiles + a mail
+  preview of an example report six months on), and `/voorstellen/vindbaarheid/` becomes that example report, with
+  the measured old-vs-new breakdown folded in (findability-service `fs.py sample`, same `sample.json`): three
+  things to open, not four. **No judge or council
   scores** on it: they steer the choice. `layout` is the wrapper's call: `primary` = A is the proposal, B/C below as
   other ideas; `equal` = equal columns. `credit` carries the company's required credit line.
 
