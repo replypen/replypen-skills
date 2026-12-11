@@ -72,11 +72,16 @@ Every site deploys with the template's `.github/workflows/deploy.yml`, on every 
 
 ```mermaid
 flowchart LR
-  push[push any branch] --> build["Website build<br/>runs repo code, NO secret<br/>uploads output dir"]
-  build --> deploy["Website deploy<br/>CLOUDFLARE_API_TOKEN secret<br/>checks out only wrangler.jsonc"]
+  push[push any branch] --> build["Website build<br/>runs repo code, NO secret, contents:read<br/>uploads output dir"]
+  push --> deploy["Website deploy (starts at once)<br/>CLOUDFLARE_API_TOKEN secret<br/>checks out only wrangler.jsonc, fetches wrangler"]
+  build -.->|artifact| deploy
   deploy -->|main| live[wrangler deploy → live]
   deploy -->|other branch| prev[wrangler preview --name branch-slug]
 ```
+
+Both jobs start together: the deploy job fetches wrangler while the build runs, then waits for the `site`
+artifact. On `main` it first reuses the merged PR's preview artifact when the trees match, so Publish does
+not wait for a rebuild. Push → done: preview ~21 s, Publish ~22 s.
 
 > [!IMPORTANT]
 > Chat- and agent-made branches change repo code, so the job that runs that code holds no credential:
