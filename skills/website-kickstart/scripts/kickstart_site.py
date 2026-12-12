@@ -743,7 +743,10 @@ class Kickstart:
                 self.sleep(POLL_SECONDS)
             status, body = self.http.request("GET", self.live_url + "/")
             text = body.decode(errors="replace")
-            if status != 200 or not (needle in text or self.a.name in text):
+            # 401 = the site's password gate (website-dev site_gate.py): it keeps REVISION_PATH open, so that
+            # marker alone proves the deploy; the page itself stays behind the password.
+            gated = status == 401
+            if not gated and (status != 200 or not (needle in text or self.a.name in text)):
                 last = f"{self.live_url}: HTTP {status}" + ("" if status != 200 else f", {self.a.name!r} not in page")
             else:
                 status, raw = self.http.request("GET", self.live_url + REVISION_PATH)
@@ -752,7 +755,8 @@ class Kickstart:
                 except (ValueError, AttributeError):
                     revision = None
                 if revision == sha:
-                    return f"{self.live_url} 200, shows {self.a.name!r}, {REVISION_PATH} = {sha[:8]}"
+                    shown = "401 (password gate)" if gated else f"200, shows {self.a.name!r}"
+                    return f"{self.live_url} {shown}, {REVISION_PATH} = {sha[:8]}"
                 last = f"{self.live_url}{REVISION_PATH}: HTTP {status}, revision {revision!r}, want {sha[:8]}"
         raise StepFailed(last)
 

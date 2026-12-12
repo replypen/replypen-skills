@@ -47,13 +47,18 @@ That wrapper updates (or clones) `~/code/replypen/replypen-skills` and runs this
 `<org>/site-<slug>`, sets the repo's deploy secret from your token (GitHub Free cannot share org secrets with
 private repos), deploys main to `https://site-<slug>.<subdomain>.workers.dev`, registers and refreshes the
 tenant's `role=website` mirror and clones to `~/code/<org>/site-<slug>`. Rerunnable. Then the repo's `AGENTS.md`
-+ the global `website-dev` skill drive build, look, preview, publish. Stops with the fix when:
++ the global `website-dev` skill drive build, look, preview, publish. `rp` runs on your default login: when
+that one is for another project, log in once on a profile of its own (`rp --profile <p> auth login`, pick the
+project) and run with `RC_PROFILE=<p>`. A site behind its password gate passes the deploy check on its open
+revision marker. Stops with the fix when:
 
 | Message | Fix |
 |---|---|
 | `<ENV> is not set on this machine` | get the customer's deploy token from ReplyPen into your env |
 | `no ReplyPen hosting account for GitHub org …` | run through the fleet wrapper; else ReplyPen adds the org ([one-time setup](#one-time-setup-replypen-once-per-customer)) |
 | mirror refresh `ReplyPen's GitHub App cannot read <org>/site-…` | org owner: App `replypen` → All repositories, rerun |
+| `UNKNOWN_PROJECT` on `rp project repo ls` | your `rp` login is for another project: `RC_PROFILE` (above), rerun |
+| mirror refresh `the project has no GitHub App installation bound` | the App sits on the org but was installed outside this project's flow, and saving it again sends no callback: org owner uninstalls App `replypen` on the org, reinstalls via the `install_url` of `rp --project <p> project github status` (All repositories), rerun |
 | `already serves a site, so Worker … is taken` | pick another slug |
 | `Not Found` on `site-template/generate` | ask ReplyPen for read on `replypen/site-template` |
 

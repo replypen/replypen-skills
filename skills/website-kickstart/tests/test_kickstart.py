@@ -55,6 +55,7 @@ class World:
         self.install = (168123503, set())
         self.scripts = {}  # worker name -> tag
         self.live = {}  # worker name -> (repo full_name, sha) it serves
+        self.gated = set()  # workers behind the password gate: 401 everywhere except the revision marker
         self.runs = []  # workflow runs; each one's deploy job is check-run id == run id
         self.deploy_outcomes = []
         self.push_delay = self.dispatch_delay = 0
@@ -141,6 +142,8 @@ class World:
         repo, sha = self.live[worker]
         if path == ks.REVISION_PATH:
             return 200, json.dumps({"revision": sha}).encode()
+        if worker in self.gated:
+            return 401, b"password"
         files = self.repos[self.redirects.get(repo, repo)]["files"]
         site = yaml.safe_load(files.get("_data/site.yml") or "name: Praktijk Test")  # adopted non-template site
         return 200, f"<h1>{html.escape(site['name'])}</h1>".encode()
@@ -599,6 +602,17 @@ class KickstartTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("cmd gh workflow run", self.names(writes))
         self.assertIn("already succeeded", out)
+
+    def test_site_behind_password_gate_passes_on_its_revision_marker_only(self):
+        self.world.gated.add("site-test")
+        code, out, _ = self.kick()
+        self.assertEqual(code, 0, out)
+        self.assertIn("401 (password gate), /replypen-revision.json = ", out)
+        args = ks.parse_args(["alpha-org", "test", "--project", "alpha", "--tenant", "test", "--fleet", str(FLEET),
+                              "--state-dir", self.tmp.name + "/state"])
+        k = ks.Kickstart(args, http=self.world, run=self.world.run, sleep=lambda s: None, env=TOKENS)
+        with self.assertRaisesRegex(ks.StepFailed, "want ffffffff"):  # gated, but serving another commit
+            k.probe_live("f" * 40, polls=1)
 
     def test_failed_deploy_stops_then_rerun_redispatches(self):
         self.world.deploy_outcomes = ["failure", "failure"]
