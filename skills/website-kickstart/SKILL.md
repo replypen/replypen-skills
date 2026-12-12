@@ -19,6 +19,19 @@ ReplyPen chat. Every step reads live state first, so a rerun after a failure con
 (Cloudflare Turnstile, one fleet widget, verified by ReplyPen before any mail goes out); the only human step
 is adding a custom domain to the widget.
 
+**North star: a repo writer reaches only their own sites.** Anyone who can push to a site repo (their own Claude
+Code / T3, not ReplyPen chat, which pushes without a token) can read its deploy token, and that token reaches every
+Worker in its Cloudflare account. So pick hosting by who writes the repo, never by size or convenience:
+
+| Who writes the repo | Hosting | Kickstart |
+|---|---|---|
+| Only ReplyPen chat and operators | the owner's existing account | operator path |
+| A customer's staff, for its tenants | one account + GitHub org + project per customer | `--self-service --tenant <t>` |
+| Someone for their **own** site (own company) | own account + own GitHub org + own project | `--self-service --project-scope` |
+
+A new account is a ReplyPen operator's one-time setup ([provisioning § One-time setup](provisioning.md#one-time-setup-replypen-once-per-customer));
+never put an outsider's repo on a customer's account or hand them that customer's token.
+
 **Company data stays out of this skill.** Hosting accounts per customer GitHub org and each company's credit
 line live in the hosting operator's fleet file, passed as `--fleet` ([provisioning § The fleet file](provisioning.md#the-fleet-file)).
 ReplyPen's fleet wrapper (`replypen-brain-skills` `skills/website-kickstart/scripts/`) adds it and runs these

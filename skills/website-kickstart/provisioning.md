@@ -34,11 +34,13 @@ project admin in ReplyPen (`rp --project <p> project member ls` → `admin: true
 token: in the env var the fleet file's `hosting` entry names, or saved as `<ENV>=…` in its `deploy_token_file`
 (chmod 600; ReplyPen sends it). A teammate continuing an existing site needs no token (the repo secret stays).
 Which project's tenants the sites attach to: `replypen_project` in the entry and the company wrapper.
+`--project-scope` = a site of the project itself (someone building their own site in their own org, project and
+account, no tenants). Why one hosting account per group of repo writers: ReplyPen's internal tenant-sites playbook § Which hosting?
 
 ```bash
 git -C ~/code/replypen/replypen-brain-skills pull --no-rebase -q || gh repo clone replypen/replypen-brain-skills ~/code/replypen/replypen-brain-skills
 KS=~/code/replypen/replypen-brain-skills/skills/website-kickstart/scripts/kickstart_site.py   # adds ReplyPen's --fleet
-uv run -q $KS <org> <slug> --self-service --project <rp project> --tenant <rp tenant> --name "<name on the site>"
+uv run -q $KS <org> <slug> --self-service --project <rp project> (--tenant <rp tenant> | --project-scope) --name "<name on the site>"
 ```
 
 That wrapper updates (or clones) `~/code/replypen/replypen-skills` and runs this skill's script. It creates
