@@ -21,6 +21,26 @@ reading `_data/site.yml` in the company's sites; the credit line keeps its autho
 
 ## Data from an outside system: build time or runtime
 
+> [!IMPORTANT]
+> **Split by how fast a fact changes; sync it with code, not a model.**
+> - **Slow facts** (offer, periods, prices, texts, photos: a few changes a season) are baked into static HTML.
+> - **Fast facts** (free places, sold out) are never baked. A small script on the page fetches them from a public,
+>   CDN-cached JSON endpoint. Because of this split, a **daily** sync is enough.
+> - **The sync is a deterministic job, not an LLM turn.** It fetches the source's public JSON, validates it
+>   (schema, row count not collapsed), and writes **one canonical data file** to the site repo, e.g.
+>   `_data/<name>.json`. Canonical means sorted by stable id, with no timestamps, counters or fast facts in it.
+>   The templates render everything from that file, so the build works when the source is down.
+> - **Commit only when the bytes differ.** An unchanged day leaves no commit, no build and no AI. One commit per
+>   real change, with a deterministic summary message (`Offer: 2 added, 1 removed, 3 changed`), never a "sync"
+>   commit or a run date.
+> - **Schedule:** once a day before business hours (about 06:00 local). A site that needs same-day edits gets a
+>   few weekday business-hour slots, never an hourly round-the-clock cron.
+> - **The LLM only repairs.** It steps in when validation or the build fails: the sync pauses for that site, the
+>   live site stays as it was, and the model proposes a fix to the mapping or templates as a PR that a person
+>   reviews against a green preview. It never commits data itself.
+> - **Least privilege:** a data commit needs only repo contents write (the push deploys). Use no per-site tokens and
+>   no Actions permission.
+
 Same ladder for data (offer, prices, availability). Decide by **freshness**, not size:
 
 | | Build time (snapshot in the page, regenerated + redeployed) | Runtime (one fixed, CDN-cached URL per page) |
