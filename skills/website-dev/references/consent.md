@@ -54,6 +54,10 @@ mode) reads this consent through `ka:consent`: [stats.md](stats.md).
    additional consent" + fire on the `consent_update` event, not on All Pages. The container is the customer's or
    agency's job: say so in the offer. `consent_mode: advanced` (GTM before the choice) only on request.
 6. A tool added later to a category people already accepted: bump `revision`, so everyone chooses again.
+7. **No measurement while the site is gated** ([password-gate.md](password-gate.md)): the site's own dataLayer
+   events (search, filters, clicks) stay off until go-live, so the owner's and our test clicks never reach their GTM
+   or reports. Derive the switch at build time from the gate itself (public = `.github/workflows/site-access.json`
+   absent, e.g. a `<body data-meten>` the script checks), so `site_gate.py off` turns it on with nothing to forget.
 
 ## Check (browser, fresh profile)
 

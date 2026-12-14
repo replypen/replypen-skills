@@ -104,6 +104,10 @@ with what matters to us", built before they ask. No CMS, no Cloudflare login for
    It writes nothing and its last step sends the visitor to the real channel ("online booking opens soon, call to
    secure this time"), never claims a booking. The real way to book (call) keeps the filled primary button and the
    copy before the embed leads with it. Embeds that load API images lazy-load them. Put the embed's rule in the site's `AGENTS.md`: the chat agent reads only that file.
+   **Offer pages rendered from the SaaS's data** (camps, courses, prices) build from one committed canonical file
+   (`_data/<name>.json`) that the host's daily sync keeps current, never from a fetch at build time; free places and
+   sold out come live from a small script ([site-behaviour.md](../website-dev/references/site-behaviour.md)). The
+   deploy may then reuse the preview build again: same tree, same site.
 6. **Prelaunch, not findable:** `noindex` in a meta tag **and** an `X-Robots-Tag` header from one flag that is
    true only when `url:` in `_data/site.yml` is the real domain. `robots.txt` stays **without** `Disallow` (a
    blocked crawler never sees the noindex). Optional: a visible test banner, removed at go-live.
