@@ -41,7 +41,8 @@ it wins. ReplyPen's chat agent reads only that `AGENTS.md`; it cannot build, you
    looks only; its URL handling differs.
 6. **Look at it:** open every changed page in a browser at 390 px and 1280 px wide (screenshot when
    your harness can) and compare with the ask: text right, layout intact, nothing else moved.
-   A `_data/` or `_includes/` edit shows on many pages: look at two of them.
+   A `_data/` or `_includes/` edit shows on many pages: look at two of them. Cards or tiles that lead to a page
+   open it from anywhere on the card, image included ([site-behaviour.md § Cards](references/site-behaviour.md#cards-and-tiles-the-whole-card-is-the-link)).
 7. **Check it:** `python3 ~/.agents/skills/website-dev/scripts/check_page.py http://localhost:8787/<page> …`
    (this skill's `scripts/`; adjust the path if it is installed elsewhere)
    (same checker the ReplyPen chat agent runs on its preview: HTTP 200, `<img>` and root-relative

@@ -55,6 +55,22 @@ Same ladder for data (offer, prices, availability). Decide by **freshness**, not
 - One page per item (generated at build time, front matter = id) is for SEO text; the live parts load on it.
 - Reference: KampAdmin `site-demo-jeugdwerk` `/zoeker/` (runtime), `/snelzoeker/` (build time), `/kaart/` (runtime + map).
 
+## Cards and tiles: the whole card is the link
+
+A card or tile that leads to a page (offer tile, theme card, news item, search result) opens that page from
+**anywhere on the card**, image included, not only from its title or a small button. Visitors tap the photo first,
+especially on a phone.
+
+- One real link, the title's `<a>`, stretched over the card: `.card { position: relative }` +
+  `.card-title a::after { content: ""; position: absolute; inset: 0 }`. No `onclick` on the card, no second link
+  around the image (an image-only link needs an alt that says where it goes, and doubles the tab stops).
+- Other actions on the card (Inschrijven, a second link) sit above it: `position: relative; z-index: 1` on their
+  wrapper, so they keep their own target.
+- Show it: hover lifts the card or underlines the title, `:focus-within` outlines the card.
+- Check at 390 and 1280 px: a click on the image and on the text opens the page, a click on each button does its
+  own thing (Playwright: `mouse.click` on coordinates; `locator.click` on the image refuses because the stretched
+  link covers it, which is the proof it works).
+
 ## Dropdown in the main nav, without a framework
 
 A `<button aria-expanded aria-controls>` + `<ul>`; the parent item is the button, not a link. CSS opens it on hover
