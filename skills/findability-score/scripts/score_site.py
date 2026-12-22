@@ -1123,7 +1123,7 @@ def render_compare(old: dict, new: dict, lang: str, name: str, rankings: dict | 
     em = new.get("embeds") or {}
     embed_html = (f'<div class="part"><div><div class="name">{e(t["embed"])}</div><div class="why">'
                   f'{e(t["embed_body"])}</div></div><div></div></div>'
-                  if int(em.get("old", 0)) and not int(em.get("new", 0))
+                  if int(em.get("old", 0)) > int(em.get("new", 0))
                   and new["checks"].get("offer_facts", {}).get("score", 0) >= 0.5 else "")
     dl = new.get("dead_links") or {}
     dead_html = ""
