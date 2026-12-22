@@ -67,7 +67,19 @@ TIMEOUT = 20
 
 
 def fetch(url: str, ua: str = BROWSER_UA, method: str = "GET") -> dict:
-    """{'url' (after redirects), 'status' (0 = no answer), 'headers', 'body', 'bytes', 'ttfb'}; never raises."""
+    """{'url' (after redirects), 'status' (0 = no answer), 'headers', 'body', 'bytes', 'ttfb'}; never raises.
+    A busy answer (429/503) is retried after a pause: a host that rate-limits is not a broken site (17 of 20 pages
+    scored as errors on one, 2026-12)."""
+    for pause in (2, 5, 10):
+        r = fetch_once(url, ua, method)
+        if r["status"] not in (429, 503):
+            return r
+        wait = r["headers"].get("retry-after", "")
+        time.sleep(min(int(wait), 15) if wait.isdigit() else pause)
+    return fetch_once(url, ua, method)
+
+
+def fetch_once(url: str, ua: str = BROWSER_UA, method: str = "GET") -> dict:
     t0 = time.monotonic()
     try:
         if urlparse(url).scheme not in ("http", "https"):
