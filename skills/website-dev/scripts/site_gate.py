@@ -1,6 +1,9 @@
 """Password gate for a site that is not public yet. Edit in replypen/replypen-skills only.
 
-  python3 -I site_gate.py on  <site-dir> [--password P]   gate on (keeps the stored password; new one if none)
+  python3 -I site_gate.py on  <site-dir> [--password P] [--paths /a /b]
+                                                          gate on (keeps the stored password and paths; new password if
+                                                          none). --paths: gate only these pages (a live site with a few
+                                                          private ones); --paths with no value: the whole site again
   python3 -I site_gate.py off <site-dir>                  gate off at go-live (plain static assets again)
   python3 -I site_gate.py link <site-dir> <url>           print <url>/?toegang=<password>
 
@@ -69,15 +72,23 @@ def new_password(root: pathlib.Path) -> str:
     return f"{slug}-" + "".join(secrets.choice(alphabet) for _ in range(8))
 
 
-def read_password(root: pathlib.Path) -> str:
+def read_access(root: pathlib.Path) -> dict:
     p = root / ACCESS
-    return json.loads(p.read_text()).get("password", "").strip() if p.exists() else ""
+    return json.loads(p.read_text()) if p.exists() else {}
 
 
-def gate_on(root: pathlib.Path, password: str | None) -> None:
+def read_password(root: pathlib.Path) -> str:
+    return str(read_access(root).get("password", "")).strip()
+
+
+def gate_on(root: pathlib.Path, password: str | None, paths: list[str] | None = None) -> None:
     pw = (password if password is not None else read_password(root) or new_password(root)).strip()
     if not pw:
         raise SystemExit("empty password: the gate would answer 503 everywhere")
+    if paths is None:
+        paths = read_access(root).get("paths") or []
+    if bad := [x for x in paths if not x.startswith("/")]:
+        raise SystemExit(f"--paths must start with /: {bad}")
 
     # Validate both templates before writing anything, so a failure leaves the checkout untouched.
     deploy = root / ".github/workflows/deploy.yml"
@@ -97,13 +108,14 @@ def gate_on(root: pathlib.Path, password: str | None) -> None:
             raise SystemExit("wrangler.jsonc: assets block not found once; nothing changed")
         w = w.replace(ASSETS_OPEN, ASSETS_GATED)
 
-    (root / ACCESS).write_text(json.dumps({"_why": WHY, "password": pw}, indent=2) + "\n")
+    access = {"_why": WHY, "password": pw} | ({"paths": paths} if paths else {})
+    (root / ACCESS).write_text(json.dumps(access, indent=2) + "\n")
     shutil.copyfile(pathlib.Path(__file__).with_name("site-gate.js"), root / GATE)
     deploy.write_text(d)
     wr.write_text(w.replace(ASSETS_GATED, WRANGLER_KEYS + ASSETS_GATED, 1))
     set_note(root, NOTE)
     allow_password_in_git(root)
-    print(f"gate on: {root} (password in {ACCESS})")
+    print(f"gate on: {root} (password in {ACCESS}; gated: {', '.join(paths) if paths else 'whole site'})")
 
 
 def gate_off(root: pathlib.Path) -> None:
@@ -144,9 +156,10 @@ def main() -> None:
     ap.add_argument("site", type=pathlib.Path)
     ap.add_argument("url", nargs="?")
     ap.add_argument("--password")
+    ap.add_argument("--paths", nargs="*", help="gate only these pages; no value: the whole site")
     a = ap.parse_args()
     if a.action == "on":
-        gate_on(a.site, a.password)
+        gate_on(a.site, a.password, a.paths)
     elif a.action == "off":
         gate_off(a.site)
     else:
