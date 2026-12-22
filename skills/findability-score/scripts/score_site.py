@@ -576,6 +576,12 @@ def online_checks(c: dict, ok: list[dict], biz: list[dict]) -> dict[str, tuple[f
             path = urlparse(o["url"]).path.rstrip("/")
             if path not in menu:
                 groups.setdefault(path.rsplit("/", 1)[0], []).append(p)
+        if max(map(len, groups.values()), default=0) < 2:  # the home page links its offers too: group them all
+            groups = {}
+            for o, p in zip(ok[1:], pp[1:]):
+                path = urlparse(o["url"]).path.rstrip("/")
+                if path.count("/") >= 2:  # /kampen/x, not top-level pages like /contact
+                    groups.setdefault(path.rsplit("/", 1)[0], []).append(p)
         biggest = [p for p in max(groups.values(), key=len, default=[]) if not embedded(p)]
         seen = [facts_seen(p, {}) for p in biggest] if len(biggest) >= 2 else []
     in_widget = not seen and bool(widget)  # a booking page with the widget is no offer page when offers have their own
