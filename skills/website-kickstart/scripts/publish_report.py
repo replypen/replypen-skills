@@ -152,25 +152,27 @@ def worker_name(report: Path, slug: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("report", type=Path, help="ui-compare --out directory (holds index.html), or one self-contained .html page")
-    ap.add_argument("--fleet", required=True, type=Path, help="the hosting operator's fleet JSON (its \"hosting\" per org)")
-    ap.add_argument("--org", required=True, help="GitHub org: a key of the fleet file's \"hosting\"")
-    ap.add_argument("--slug", required=True, help="tenant slug, part of the address")
+    ap.add_argument("--fleet", type=Path, help="the hosting operator's fleet JSON (its \"hosting\" per org)")
+    ap.add_argument("--org", help="GitHub org: a key of the fleet file's \"hosting\"")
+    ap.add_argument("--slug", help="tenant slug, part of the address")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--teardown", action="store_true")
     ap.add_argument("--into", type=Path, help="write the page into this folder of a site checkout instead of a Worker")
     ap.add_argument("--redirect", help="republish the existing address as a 301 to this URL (after --into)")
     args = ap.parse_args()
 
+    report = args.report.resolve()
+    page_file = report if report.is_file() else None
+    if args.into:  # a folder in a site checkout: no Worker, so no hosting account needed
+        count = into(page_file.parent if page_file else report, args.into.resolve(), page_file)
+        print(f"wrote {args.into} ({count} images)")
+        return 0
+    if not (args.fleet and args.org and args.slug):
+        ap.error("--fleet, --org and --slug are needed to publish a Worker (not with --into)")
     hosting = json.loads(args.fleet.expanduser().read_text()).get("hosting", {})
     if args.org not in hosting:
         ap.error(f"no hosting account for {args.org!r} in {args.fleet}")
     org = hosting[args.org]
-    report = args.report.resolve()
-    page_file = report if report.is_file() else None
-    if args.into:
-        count = into(page_file.parent if page_file else report, args.into.resolve(), page_file)
-        print(f"wrote {args.into} ({count} images)")
-        return 0
     if page_file:  # state and the built folder sit next to the page, named after it
         report = report.parent / f"{report.stem}.published"
         report.mkdir(exist_ok=True)

@@ -1094,7 +1094,9 @@ def render_compare(old: dict, new: dict, lang: str, name: str, rankings: dict | 
                 f'<div class="pair">{bar_pair(to[key], tn[key], t)}</div></div>')
     so, sn = old.get("speed") or {}, new.get("speed") or {}
     speed = ""
-    if so.get("lcp_s") and sn.get("lcp_s"):
+    # one Lighthouse run of a slow old site swings 2-12 s: show load time only when it agrees with the speed score
+    if so.get("lcp_s") and sn.get("lcp_s") and float(sn["lcp_s"]) <= float(so["lcp_s"]) and \
+            float(sn.get("score", 1)) >= float(so.get("score", 0)):
         so, sn = {"lcp_s": float(so["lcp_s"])}, {"lcp_s": float(sn["lcp_s"])}
         x = so["lcp_s"] / sn["lcp_s"]
         fast = f' <span class="pill top3">{t["faster"].format(x=round(x))}</span>' if x >= 1.5 else ""
