@@ -135,8 +135,10 @@ class Page(HTMLParser):
             self._buf = []
         elif tag == "summary":
             self.summaries += 1
-        elif tag in ("iframe", "script") and a.get("src"):
+        elif tag == "iframe" and a.get("src"):
             self.frames.append(a["src"])
+        if a.get("id") in EMBED_SLOTS:  # the spot a booking widget fills in later: its text is not this page's
+            self.frames.append("#" + a["id"])
         if re.search(r"(^|\s)(accordion|accordion-item|faq-item|faq-question)(\s|$)", a.get("class", "")):
             self.accordions += 1
         if tag in ("title", "h1", "h2", "h3"):
@@ -556,6 +558,8 @@ def online_checks(c: dict, ok: list[dict], biz: list[dict]) -> dict[str, tuple[f
             hits.append(town.lower() in text)
         return sum(hits) / len(hits)
     seen = [facts_seen(p, os_[0]) for p, os_ in zip(pp, per_page) if os_]
+    # a page whose offer loads in a widget of another site is an offer page whose facts are not its own text
+    widget = [facts_seen(p, {}) for p, os_ in zip(pp, per_page) if not os_ and embedded(p)]
     if not seen:  # no offer in the code: the biggest group of pages outside the menu stands in for the offer pages
         menu = {urlparse(join(c["base"] + "/", h)).path.rstrip("/") for h in home.links}
         groups: dict[str, list[Page]] = {}
@@ -563,10 +567,12 @@ def online_checks(c: dict, ok: list[dict], biz: list[dict]) -> dict[str, tuple[f
             path = urlparse(o["url"]).path.rstrip("/")
             if path not in menu:
                 groups.setdefault(path.rsplit("/", 1)[0], []).append(p)
-        biggest = max(groups.values(), key=len, default=[])
+        biggest = [p for p in max(groups.values(), key=len, default=[]) if not embedded(p)]
         seen = [facts_seen(p, {}) for p in biggest] if len(biggest) >= 2 else []
+    seen += widget
     if seen:
-        res["offer_facts"] = (sum(seen) / len(seen), f"{len(seen)} aanbodpagina's")
+        res["offer_facts"] = (sum(seen) / len(seen), f"{len(seen)} aanbodpagina's"
+                              + (f", {len(widget)} in een venster van een andere site" if widget else ""))
     def last_day(o: dict) -> datetime | None:
         inst = o.get("hasCourseInstance") if isinstance(o.get("hasCourseInstance"), list) else [o.get("hasCourseInstance")]
         ds = [when(x.get("endDate") or x.get("startDate")) for x in [o, *inst] if isinstance(x, dict)
@@ -742,19 +748,19 @@ def copied_share(old: dict, new: dict, n: int = 8) -> float:
 
 # Booking or offer widgets another site loads into the page (script that builds an iframe, or the iframe itself).
 # Google may credit their text to the page only when it runs the script; AI assistants' crawlers do not run it.
-EMBED_HINTS = ("ka-embed", "inschrijven.kampadmin.be")
-NOT_CONTENT = ("youtube", "vimeo", "google.com/maps", "maps.google", "googletagmanager", "recaptcha")
+EMBED_HINTS = ("inschrijven.kampadmin.be",)
+EMBED_SLOTS = {"kampadmin-booking"}  # the element a site-wide widget script fills with the offer
+NOT_CONTENT = ("youtube", "vimeo", "google.com/maps", "maps.google", "googletagmanager", "recaptcha", "newsletter")
+
+
+def embedded(pg: Page) -> bool:
+    """The page's offer loads in later from another site (a widget slot, or an iframe of a booking host)."""
+    return any(f.startswith("#") or any(h in f for h in EMBED_HINTS) and not any(x in f for x in NOT_CONTENT)
+               for f in pg.frames)
 
 
 def embeds(c: dict) -> int:
-    """Pages whose main content another site loads in (a widget or iframe of another host)."""
-    host = urlparse(c["base"]).netloc
-    n = 0
-    for pg in c["pages"]:
-        srcs = [urljoin(pg["url"], x) for x in pg["page"].frames] if pg["status"] == 200 else []
-        n += any(urlparse(u).netloc not in ("", host) and any(h in u for h in EMBED_HINTS)
-                 and not any(x in u for x in NOT_CONTENT) for u in srcs)
-    return n
+    return sum(1 for pg in c["pages"] if pg["status"] == 200 and embedded(pg["page"]))
 
 
 LINKS_MAX = 150  # internal links of the current site checked for a dead end, 3 at a time: hosts ban faster
@@ -831,13 +837,15 @@ T = {
            "method": "Score op 100 uit {n} automatische controles van wat Google en AI-assistenten op elke pagina lezen. "
                      "Geen inschatting: dezelfde site geeft dezelfde score.",
            "promise": "Een hogere score maakt goed gevonden worden waarschijnlijker; een plaats in Google of een "
-                      "vermelding in een AI-antwoord kan niemand beloven.",
+                      "vermelding in een AI-antwoord kan niemand beloven. Wat andere sites over je schrijven (gemeente, "
+                      "verenigingen, pers) telt daarbij zwaar mee en meten we hier niet.",
            "prelaunch": "De nieuwe website houdt zoekmachines nog bewust buiten. Die ene instelling gaat aan bij de "
                         "verhuis naar je eigen domein; de score toont de site vanaf dat moment.",
            "lang_note": "{k} van de {n} pagina's zijn al aan hun vertaling gekoppeld.",
            "all_ok": "Alle {n} controles zijn in orde. Wat nu nog helpt, is inhoud:",
            "embed": "Je aanbod wordt je eigen tekst",
-           "embed_body": "Op je huidige website laadt het aanbod in een venster van een andere website. Google leest dat alleen als het de pagina volledig opbouwt, en "
+           "embed_body": "Op je huidige website laadt het aanbod in een venster van je inschrijvingssysteem: handig, want zo "
+                         "blijft alles altijd juist. Maar Google leest dat alleen als het de pagina volledig opbouwt, en "
                          "AI-assistenten zien daar een lege plek. Op de nieuwe website staat elk aanbod als gewone "
                          "tekst op je eigen pagina's.",
            "dead": "Dode links opgevangen",
@@ -860,13 +868,15 @@ T = {
            "method": "Score out of 100 from {n} automatic checks of what Google and AI assistants read on every page. "
                      "No guesswork: the same site gives the same score.",
            "promise": "A higher score makes being found more likely; nobody can promise a Google position or a "
-                      "mention in an AI answer.",
+                      "mention in an AI answer. What other sites write about you (your town, clubs, press) weighs "
+                      "heavily there and is not measured here.",
            "prelaunch": "The new website still keeps search engines out on purpose. That one setting is switched on "
                         "when it moves to your own domain; the score shows the site from that moment.",
            "lang_note": "{k} of {n} pages are already linked to their translation.",
            "all_ok": "All {n} checks pass. What still helps now is content:",
            "embed": "Your offers become your own text",
-           "embed_body": "On your current website the offers load in a window of another website. Google only reads that when it builds the page in full, and AI assistants "
+           "embed_body": "On your current website the offers load in a window of your booking system: handy, as it is "
+                         "always up to date. But Google only reads that when it builds the page in full, and AI assistants "
                          "see an empty space there. On the new website every offer is plain text on your own pages.",
            "dead": "Dead links caught",
            "dead_body": "On your current website {n} links lead to a page that no longer exists: visitors and Google "

@@ -191,6 +191,12 @@ class OnlineProfileTest(unittest.TestCase):
         self.assertLess(res["offers"]["score"], 1.0)  # empty age is no age
         self.assertLess(res["offer_facts"]["score"], 1.0)  # a bare 120 is no price
 
+    def test_a_page_whose_offer_loads_in_a_widget_scores_no_facts(self):
+        widget = '<html><body><h1>Junglekamp</h1><p>Leuk kamp.</p><div id="kampadmin-booking"></div></body></html>'
+        res = s.score_site(self.crawl([widget], []), profile="online")["checks"]
+        self.assertEqual(res["offer_facts"]["score"], 0.0)
+        self.assertIn("venster", res["offer_facts"]["detail"])
+
     def test_a_venue_page_counts_as_a_landing_page(self):
         body = OFFER.format(title="Kamp Gent", town="Gent", start="2999-07-05", body=FACTS)
         res = s.score_site(self.crawl([body], ["/kampen/locaties/sporthal-de-pit"]), profile="online")["checks"]
