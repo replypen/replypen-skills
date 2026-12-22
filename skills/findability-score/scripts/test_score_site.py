@@ -101,10 +101,16 @@ class CrawlSampleTest(unittest.TestCase):
     def tearDown(self):
         s.fetch = self.real
 
-    def test_default_follows_the_sitemap(self):
+    def test_default_reaches_every_page_type(self):
         urls = [p["url"] for p in s.crawl("https://x.example")["pages"]]
         self.assertEqual(len(urls), s.MAX_PAGES)
-        self.assertNotIn("https://x.example/products/one", urls)
+        self.assertIn("https://x.example/products/one", urls)  # 30 /aNN pages listed first no longer crowd it out
+
+    def test_spread_samples_big_page_types_in_proportion(self):
+        locs = [f"https://x.example/kampen/k{i}" for i in range(200)] + [f"https://x.example/nieuws/n{i}" for i in range(20)]
+        picked = s.spread(locs, ["/", "https://x.example/nieuws/n3"], 10)[:s.MAX_PAGES - 1]
+        self.assertEqual(picked[0], "https://x.example/nieuws/n3")  # menu first
+        self.assertGreater(sum("/kampen/" in u for u in picked), 12)
 
     def test_sample_is_crawled_in_order_on_the_given_host(self):
         c = s.crawl("https://x.example", sample=["https://prod.example/products/one", "/a05", "https://x.example/"])
@@ -131,6 +137,84 @@ class ProfileTest(unittest.TestCase):
     def test_place_needs_a_known_town(self):
         self.assertNotIn("place", self.finish(BAD, "local")["checks"])
         self.assertIn("place", self.finish(GOOD, "local", city="Teststad")["checks"])
+
+
+OFFER = """<html lang="nl"><head><title>{title}</title><meta name="description" content="Kamp.">
+<script type="application/ld+json">{{"@type":"Event","name":"Kamp","startDate":"{start}","typicalAgeRange":"6-12",
+"location":{{"@type":"Place","name":"Sporthal De Pit","address":{{"addressLocality":"{town}"}}}},
+"offers":{{"@type":"Offer","price":"120"}}}}</script></head><body><h1>Kamp</h1><p>{body}</p></body></html>"""
+FACTS = "Van 5 juli tot 9 juli in Gent, voor kinderen van 6 tot 12 jaar. Prijs: 120 euro."
+
+
+class OnlineProfileTest(unittest.TestCase):
+    def setUp(self):  # a landing page that lists offers, the rest an error
+        def fake(url, ua=s.BROWSER_UA, method="GET"):
+            body = '<a href="/kampen/k0">kamp</a>' if url.endswith(("/kampen/gent", "/locaties/sporthal-de-pit")) else ""
+            return {"url": url, "status": 200 if body else 404, "headers": {}, "body": body, "bytes": 0, "ttfb": 0.1}
+        self.real, s.fetch = s.fetch, fake
+
+    def tearDown(self):
+        s.fetch = self.real
+
+    def crawl(self, offer_pages: list[str], paths: list[str]) -> dict:
+        c = crawl_of(GOOD)
+        for j, body in enumerate(offer_pages):
+            c["pages"].append({**c["pages"][0], "url": f"https://x.example/kampen/k{j}", "page": s.parse(body)})
+        c["paths"] = paths
+        return c
+
+    def test_offer_checks_score_what_an_organiser_can_still_do(self):
+        good = OFFER.format(title="Voetbalkamp Gent", town="Gent", start="2999-07-05", body=FACTS)
+        res = s.score_site(self.crawl([good], ["/kampen/gent", "/kampen/k0"]), profile="online")["checks"]
+        for k in ("offer_facts", "offers", "offers_current", "offer_place", "place_pages"):
+            self.assertEqual(res[k]["score"], 1.0, k)
+        thin = OFFER.format(title="Voetbalkamp", town="Gent", start="2001-07-05", body="Een leuk kamp.")
+        bad = s.score_site(self.crawl([thin], ["/kampen/k0", "/kampen/gentse-feesten"]), profile="online")["checks"]
+        self.assertEqual(bad["offer_facts"]["score"], 0.0)  # facts only in the code, none readable
+        self.assertEqual(bad["offers_current"]["score"], 0.0)
+        self.assertEqual(bad["offer_place"]["score"], 0.0)
+        self.assertEqual(bad["place_pages"]["score"], 0.0)
+
+    def test_a_venue_page_counts_as_a_landing_page(self):
+        body = OFFER.format(title="Kamp Gent", town="Gent", start="2999-07-05", body=FACTS)
+        res = s.score_site(self.crawl([body], ["/kampen/locaties/sporthal-de-pit"]), profile="online")["checks"]
+        self.assertEqual(res["place_pages"]["score"], 1.0)
+
+    def test_local_profile_is_unchanged(self):
+        self.assertTrue(s.ONLINE_ONLY.isdisjoint(s.score_site(crawl_of(GOOD))["checks"]))
+
+
+class IdeasTest(unittest.TestCase):
+    def test_a_perfect_score_still_gets_four_next_steps(self):
+        res = scored(GOOD)
+        res["checks"] = {k: {"score": 1.0, "detail": ""} for k in res["checks"]}
+        for lang in ("nl", "en"):
+            self.assertEqual(len(s.pick_ideas(res, lang, [])), 4)
+        page = s.render_compare(res, res, "nl", "X", None, None, [])
+        self.assertIn("Alle ", page)
+
+    def test_copied_text_becomes_the_first_tip(self):
+        para = "Dit is een lange zin over het kamp met heel veel woorden die we van de oude site overnemen vandaag."
+        old, new = crawl_of(f"<p>{para}</p>"), crawl_of(f"<p>{para}</p><p>{'nieuw ' * 20}</p>")
+        share = s.copied_share(old, new)
+        self.assertGreater(share, 0.4)
+        res = scored(GOOD) | {"copied": share}
+        self.assertIn("overgenomen", s.pick_ideas(res, "nl", [])[0][0])
+
+
+class TrustSectionsTest(unittest.TestCase):
+    def test_embedded_offers_and_dead_links_are_explained(self):
+        old = crawl_of('<html><body><div id="kampadmin-booking"></div>'
+                       '<script src="https://inschrijven.kampadmin.be/embed/ka-embedv4.js"></script>'
+                       '<iframe src="https://www.youtube.com/embed/x"></iframe></body></html>')
+        self.assertEqual(s.embeds(old), 1)
+        self.assertEqual(s.embeds(crawl_of(GOOD)), 0)
+        res = scored(GOOD) | {"embeds": {"old": 1, "new": 0, "pages": 1},
+                              "dead_links": {"checked": 9, "broken": [{"path": "/oud", "on": "/", "status": 404,
+                                                                       "new_status": 200}]}}
+        page = s.render_compare(scored(BAD), res, "nl", "X", None, None, [])
+        self.assertIn("eigen tekst", page)
+        self.assertIn("leiden 1 daarvan", page)
 
 
 class RenderTest(unittest.TestCase):

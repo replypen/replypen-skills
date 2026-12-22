@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -48,6 +49,15 @@ MAX_PAGES = 20
 # Checks for a business at one address. Profile "online" (an organisation active in many places, e.g. a camp
 # organiser) drops them, as findability-service does; "place" also drops when no town is known.
 LOCAL_ONLY = {"nap", "place", "schema_fields"}
+# Checks only for profile "online": what an organisation with offers in many places can still do (each offer with its
+# date, place and price; the town in each offer's title; its own summary and questions per page; reviews; profiles).
+ONLINE_ONLY = {"offer_facts", "offers", "offers_current", "offer_place", "place_pages", "profiles"}
+# FAQ rich results ended (Google, 7 May 2026): the markup earns an organiser nothing visible any more
+ONLINE_NA = LOCAL_ONLY | {"faq_schema"}
+MONTHS_ALL = {"nl": "januari februari maart april mei juni juli augustus september oktober november december",
+              "en": "january february march april may june july august september october november december",
+              "fr": "janvier février mars avril mai juin juillet août septembre octobre novembre décembre"}
+PRICE_ONLY = {"Product", "Service", "SoftwareApplication"}  # an offer without a date or a place of its own
 TIMEOUT = 20
 
 
@@ -94,6 +104,9 @@ class Page(HTMLParser):
         self.links: list[str] = []
         self.ld: list[str] = []
         self.summaries = 0
+        self.summary_texts: list[str] = []
+        self.quotes = 0  # <blockquote>: visible testimonials without review markup
+        self.frames: list[str] = []  # iframe and script sources: content another site loads into this page
         self.accordions = 0  # CMS accordion items (class accordion / faq-item): an FAQ without <details>
         self.text: list[str] = []
         self._stack: list[str] = []
@@ -124,9 +137,13 @@ class Page(HTMLParser):
             self._buf = []
         elif tag == "summary":
             self.summaries += 1
+        elif tag == "blockquote":
+            self.quotes += 1
+        elif tag in ("iframe", "script") and a.get("src"):
+            self.frames.append(a["src"])
         if re.search(r"(^|\s)(accordion|accordion-item|faq-item|faq-question)(\s|$)", a.get("class", "")):
             self.accordions += 1
-        if tag in ("title", "h1", "h2", "h3"):
+        if tag in ("title", "h1", "h2", "h3", "summary"):
             self._cap, self._buf = tag, []
             if tag == "h1":
                 self.h1 += 1
@@ -143,6 +160,8 @@ class Page(HTMLParser):
                 # the first <title> outside <svg>: inline icons carry their own <title> ("angle-up icon")
                 if not self.title and "svg" not in self._stack:
                     self.title = txt
+            elif tag == "summary":
+                self.summary_texts.append(txt)
             else:
                 self.headings.append(txt)
             self._cap = None
@@ -159,6 +178,10 @@ class Page(HTMLParser):
     @property
     def words(self) -> list[str]:
         return " ".join(self.text).split()
+
+    @property
+    def questions(self) -> list[str]:
+        return [q.lower() for q in self.summary_texts + [h for h in self.headings if h.endswith("?")] if q]
 
 
 def parse(body: str) -> Page:
@@ -223,8 +246,9 @@ def crawl(base: str, sample: list[str] | None = None) -> dict:
                 else:
                     locs.append(loc)
     urls = [base + "/"]
-    candidates = [rebase(u, base) for u in (sample or locs)] or [
-        urljoin(base + "/", h) for h in parse(home["body"]).links]
+    menu = [urljoin(base + "/", h) for h in parse(home["body"]).links]
+    candidates = [rebase(u, base) for u in sample] if sample else spread(
+        [rebase(u, base) for u in locs], menu, MAX_PAGES // 2) if locs else menu
     for u in candidates:
         u = u.split("#")[0]
         if urlparse(u).netloc == host and u not in urls and not re.search(r"\.(pdf|jpe?g|png|zip|xml)$", u, re.I):
@@ -239,7 +263,48 @@ def crawl(base: str, sample: list[str] | None = None) -> dict:
         p = parse(r["body"])
         pages.append({"url": r["url"], "status": r["status"], "page": p,
                       "x_robots": r["headers"].get("x-robots-tag", ""), "bytes": r["bytes"], "ttfb": r["ttfb"]})
-    return {"base": base, "home": home, "robots": robots, "sitemap_ok": sitemap_ok, "pages": pages, "bots": bots}
+    return {"base": base, "home": home, "robots": robots, "sitemap_ok": sitemap_ok, "pages": pages, "bots": bots,
+            "paths": sorted({urlparse(u).path for u in locs})}
+
+
+def spread(locs: list[str], menu: list[str], menu_cap: int) -> list[str]:
+    """Sitemap URLs to score: up to `menu_cap` the home page links to, then one per page type (path minus its last
+    segment: /kampen/<slug> and /kampen/locaties/<slug> are two types) in turn. In file order the first 20 were all
+    menu pages on a 3,500-URL site whose 2,400 offer pages never scored (Heyo 2026-12)."""
+    def key(u: str) -> str:
+        return urlparse(u).path.rstrip("/")
+    by_path = {key(u): u for u in reversed(locs)}
+    first = list(dict.fromkeys(by_path[key(u)] for u in menu if key(u) in by_path))[:menu_cap]
+    groups: dict[str, list[str]] = {}
+    for u in locs:
+        if u not in first:
+            groups.setdefault(key(u).rsplit("/", 1)[0], []).append(u)
+    # slots per type in proportion to its size (at least one, biggest first), each from its middle: a sitemap often
+    # lists a type's overviews before its thousands of offer pages
+    order = [middle_first(g) for g in sorted(groups.values(), key=len, reverse=True)]
+    slots, total = MAX_PAGES - 1 - len(first), sum(map(len, order))
+    out, taken = list(first), [0] * len(order)
+    for j, g in enumerate(order):
+        n = min(len(g), max(1, round(slots * len(g) / total)), slots - (len(out) - len(first)))
+        out += g[:n]
+        taken[j] = n
+    i = 0  # then the rest breadth first, as fallback when pages fail or the caller wants more
+    while len(out) < len(first) + total:
+        out += [g[taken[j] + i] for j, g in enumerate(order) if taken[j] + i < len(g)]
+        i += 1
+    return out
+
+
+def middle_first(xs: list) -> list:
+    """[a b c d e] -> c, then the middles of each half: spread over the list, deterministic."""
+    out, spans = [], [(0, len(xs))]
+    while spans:
+        lo, hi = spans.pop(0)
+        if lo < hi:
+            mid = (lo + hi) // 2
+            out.append(xs[mid])
+            spans += [(lo, mid), (mid + 1, hi)]
+    return out
 
 
 def rebase(url: str, base: str) -> str:
@@ -319,6 +384,31 @@ CHECKS = {
     "place": ("answers", 2, "ga", ("De gemeente staat in titel of eerste zin", "The town appears in the title or first lines"),
               ("Noem de gemeente in de titel en de eerste zin van de homepage.",
                "Name the town in the homepage title and first sentence.")),
+    "offer_facts": ("answers", 4, "ga", ("Datum, plaats, leeftijd en prijs staan leesbaar op elke aanbodpagina",
+                                         "Date, place, age and price are readable on every offer page"),
+                    ("Zet op elke aanbodpagina datum, gemeente, leeftijd en prijs in gewone tekst, niet alleen in een "
+                     "inschrijfknop of los geladen venster.", "Put date, town, age and price in plain text on every "
+                     "offer page, not only inside a booking button or a widget loaded later.")),
+    "offers": ("facts", 1, "ga", ("Elk aanbod staat ook met zijn feiten in de code",
+                                  "Every offer also has its facts in the code"),
+               ("Beschrijf elk aanbod in gestructureerde gegevens met datum, plaats, leeftijd en prijs.",
+                "Describe every offer in structured data with its date, place, age and price.")),
+    "offers_current": ("access", 3, "ga", ("Geen voorbij aanbod dat zich als actueel voordoet",
+                                           "No past offers presented as current"),
+                       ("Haal voorbije data uit de sitemap en verwijs hun pagina's door naar de volgende editie of "
+                        "het overzicht.", "Take past dates out of the sitemap and send their pages on to the next "
+                        "edition or the overview.")),
+    "offer_place": ("pages", 2, "ga", ("De gemeente staat in de titel van elke aanbodpagina",
+                                       "The town is in the title of every offer page"),
+                    ("Noem de gemeente in de titel van elke aanbod- en locatiepagina.",
+                     "Name the town in the title of every offer and location page.")),
+    "place_pages": ("answers", 3, "ga", ("Elke plaats met aanbod heeft een eigen pagina met dat aanbod",
+                                        "Every place with offers has its own page listing them"),
+                    ("Maak per gemeente of locatie een pagina met wat er daar te doen is: mensen zoeken dicht bij huis.",
+                     "Make a page per town or location with what is on there: people search close to home.")),
+    "profiles": ("facts", 1, "ga", ("Sociale profielen zijn aan de site gekoppeld", "Social profiles are linked to the site"),
+                 ("Koppel in de code je sociale profielen en het Google-bedrijfsprofiel van je zetel aan de site.",
+                  "Link your social profiles and the Google Business Profile of your main address to the site in the code.")),
     "hreflang": ("languages", 3, "ga", ("Google weet welke pagina bij welke taal hoort", "Google knows which page is which language"),
                  ("Koppel elke pagina aan haar vertaling (hreflang).", "Link each page to its translation (hreflang).")),
     "speed": ("speed", 3, "g", ("Snel op een gsm", "Fast on a phone"),
@@ -339,7 +429,134 @@ def frac(xs) -> float:
     return sum(1 for x in xs if x) / len(xs) if xs else 0.0
 
 
-def score_site(c: dict, assume_indexable: bool = False, city: str = "", speed: dict | None = None) -> dict:
+def is_offer(o: dict) -> bool:
+    return any(t.endswith("Event") or t in {"Course", "Festival"} | PRICE_ONLY for t in types(o))
+
+
+def offer_complete(o: dict) -> float:
+    """Share of date, place and price an offer carries (price only for a product or service)."""
+    inst = [x for x in (o.get("hasCourseInstance") if isinstance(o.get("hasCourseInstance"), list)
+                        else [o.get("hasCourseInstance")]) if isinstance(x, dict)]
+    offers = o.get("offers") if isinstance(o.get("offers"), list) else [o.get("offers")]
+    price = any(isinstance(x, dict) and ("price" in x or "lowPrice" in x) for x in offers) or bool(
+        o.get("isAccessibleForFree"))
+    if types(o) & PRICE_ONLY:
+        return float(price)
+    date_ok = any(k in o for k in ("startDate", "eventSchedule")) or any("startDate" in x or "courseSchedule" in x
+                                                                          for x in inst)
+    place = "location" in o or any("location" in x for x in inst)
+    age = "typicalAgeRange" in o or any(k in o for k in ("audience", "suggestedMinAge"))
+    return (date_ok + place + price + age) / 4
+
+
+def slug(x: str) -> str:
+    x = unicodedata.normalize("NFKD", x).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", x).strip("-")
+
+
+def town_of(o: dict) -> str:
+    return place_of(o)[0]
+
+
+def place_of(o: dict) -> tuple[str, str]:
+    """(town, the venue's own name) of an offer's location."""
+    loc = o.get("location")
+    for x in (loc if isinstance(loc, list) else [loc]):
+        addr = x.get("address") if isinstance(x, dict) else None
+        if isinstance(addr, dict) and addr.get("addressLocality"):
+            return str(addr["addressLocality"]), str(x.get("name") or "")
+    return "", ""
+
+
+def online_checks(c: dict, ok: list[dict], biz: list[dict]) -> dict[str, tuple[float, str]]:
+    pp = [p["page"] for p in ok]
+    home = pp[0]
+    res: dict[str, tuple[float, str]] = {}
+    per_page = [[o for o in ld_objects(p)[0] if is_offer(o)] for p in pp]
+    offers = [o for os_ in per_page for o in os_]
+    full = sum(1 for o in offers if offer_complete(o) == 1)
+    res["offers"] = (sum(map(offer_complete, offers)) / len(offers) if offers else 0.0,
+                     f"{len(offers)} aanbod, {full} met datum, plaats en prijs" if offers else "geen aanbod in de code")
+    towns = [(p, next((town_of(o) for o in os_ if town_of(o)), "")) for p, os_ in zip(pp, per_page)]
+    towns = [(p, t) for p, t in towns if t]
+    if towns:  # no offer names its town: nothing to check here, "offers" already says it
+        hit = sum(1 for p, t in towns if t.lower() in p.title.lower())
+        res["offer_place"] = (hit / len(towns), f"{hit}/{len(towns)}")
+        # a landing page per town or per venue: a sitemap path segment that is the venue, or is or ends in the
+        # town (/kampen/kortrijk, /zomer-2027-kortrijk), not an offer whose slug merely starts with it
+        places = sorted({place_of(o) for os_ in per_page for o in os_ if place_of(o)[0]})
+        one_town = len({t for t, _ in places}) == 1
+        head = (home.title + " " + " ".join(home.headings[:1])).lower()
+
+        offer_dirs = {urlparse(o["url"]).path.rstrip("/").rsplit("/", 1)[0] for o, os_ in zip(ok, per_page) if os_}
+        menu = {urlparse(urljoin(c["base"] + "/", h)).path for h in home.links}
+
+        def lists_offers(path: str) -> bool:
+            r = fetch(c["base"] + path)
+            got = {urlparse(urljoin(r["url"], h)).path for h in parse(r["body"]).links} if r["status"] == 200 else set()
+            return any(q.rstrip("/").rsplit("/", 1)[0] in offer_dirs and q not in menu and q != path for q in got)
+
+        def landing(town: str, venue: str) -> bool:
+            if one_town and town.lower() in head:
+                return True
+            cands = [pa for pa in c.get("paths", []) if any(
+                seg == slug(town) or seg.endswith("-" + slug(town)) or venue and seg == slug(venue)
+                for seg in pa.strip("/").split("/"))]
+            return any(lists_offers(pa) for pa in cands[:2])
+        with ThreadPoolExecutor(6) as ex:
+            own = [pl for pl, hit in zip(places, ex.map(lambda pl: landing(*pl), places)) if hit]
+        res["place_pages"] = (len(own) / len(places), f"{len(own)}/{len(places)} plaatsen: " +
+                              ", ".join(v or t for t, v in places)[:80])
+    # facts a parent (and a machine reading only the text) sees: the offer's own date, town, age and price
+    def facts_seen(p: Page, o: dict) -> float:
+        text = " ".join(p.words).lower()
+        hits = []
+        d = str(o.get("startDate", ""))[:10]
+        if not o:
+            months = "|".join(m.replace(" ", "|") for m in MONTHS_ALL.values())
+            hits.append(bool(re.search(rf"\b\d{{1,2}}\s*[/.]\s*\d{{1,2}}\b|\b\d{{1,2}}\s+({months})\b", text)))
+            hits.append(bool(re.search(r"€\s?\d+|\b\d+([,.]\d+)?\s?(€|euro|eur)\b", text)))
+        elif re.match(r"\d{4}-\d{2}-\d{2}$", d):
+            day, mon = int(d[8:]), int(d[5:7])
+            names = [m.split()[mon - 1] for m in MONTHS_ALL.values()]
+            hits.append(bool(re.search(rf"\b0?{day}\s*[/.-]\s*0?{mon}\b", text) or any(
+                re.search(rf"\b{day}\s+{n}", text) for n in names)))
+        town = town_of(o)
+        if town:
+            hits.append(town.lower() in text)
+        offers = o.get("offers") if isinstance(o.get("offers"), list) else [o.get("offers")]
+        price = next((str(x.get("price") or x.get("lowPrice")) for x in offers if isinstance(x, dict)
+                      and (x.get("price") or x.get("lowPrice"))), "")
+        if price:
+            whole = price.split(".")[0].split(",")[0]
+            hits.append(bool(re.search(rf"\b{re.escape(whole)}([,.]\d+)?\b", text)))
+        hits.append(bool(re.search(r"\b\d{1,2}\s*(-|–|tot|à|to)\s*\d{1,2}\s*(jaar|j\b|years|ans)|"
+                                   r"\b(vanaf|from|dès)\s*\d{1,2}\s*(jaar|years|ans)|\b\d{1,2}\+", text)))
+        return sum(hits) / len(hits)
+    seen = [facts_seen(p, os_[0]) for p, os_ in zip(pp, per_page) if os_]
+    if not seen:  # no offer in the code: the biggest group of pages outside the menu stands in for the offer pages
+        menu = {urlparse(urljoin(c["base"] + "/", h)).path.rstrip("/") for h in home.links}
+        groups: dict[str, list[Page]] = {}
+        for o, p in zip(ok[1:], pp[1:]):
+            path = urlparse(o["url"]).path.rstrip("/")
+            if path not in menu:
+                groups.setdefault(path.rsplit("/", 1)[0], []).append(p)
+        biggest = max(groups.values(), key=len, default=[])
+        seen = [facts_seen(p, {}) for p in biggest] if len(biggest) >= 2 else []
+    if seen:
+        res["offer_facts"] = (sum(seen) / len(seen), f"{len(seen)} aanbodpagina's")
+    dated = [str(o.get("endDate") or o.get("startDate"))[:10] for o in offers if o.get("endDate") or o.get("startDate")]
+    dated = [d for d in dated if re.match(r"\d{4}-\d{2}-\d{2}$", d)]
+    if dated:
+        past = sum(1 for d in dated if d < date.today().isoformat())
+        res["offers_current"] = (1 - past / len(dated), f"{past}/{len(dated)} voorbij")
+    same_as = [o.get("sameAs") for o in biz if o.get("sameAs")]
+    res["profiles"] = (1.0 if same_as else 0.0, "")
+    return res
+
+
+def score_site(c: dict, assume_indexable: bool = False, city: str = "", speed: dict | None = None,
+               profile: str = "local") -> dict:
     ok = [p for p in c["pages"] if p["status"] == 200]
     pp = [p["page"] for p in ok]
     home = pp[0] if pp else Page()
@@ -420,6 +637,8 @@ def score_site(c: dict, assume_indexable: bool = False, city: str = "", speed: d
     if multi:
         linked = sum(1 for p in pp if len(p.hreflang) >= 2)
         res["hreflang"] = (linked / len(pp) if pp else 0.0, f"{linked}/{len(pp)}")
+    if profile == "online" and pp:
+        res.update(online_checks(c, ok, biz))
     if speed:
         res["speed"] = (speed["score"], speed["detail"])
     return {"url": c["base"], "pages": len(c["pages"]), "checks": {k: {"score": round(v[0], 3), "detail": v[1]}
@@ -479,6 +698,74 @@ def weight_speed(c: dict) -> dict:
             "detail": f"{mb:.1f} MB, server antwoordt na {home['ttfb']:.2f}s"}
 
 
+def copied_share(old: dict, new: dict, n: int = 8) -> float:
+    """Share of the new site's running text (text runs of 12+ words: no menus or buttons) whose 8-word sequences
+    mostly appear on the old site. Only the sampled pages count, so it errs low."""
+    def runs(c):
+        return [r.split() for p in c["pages"] if p["status"] == 200 for r in p["page"].text if len(r.split()) >= 12]
+
+    def grams(w):
+        return {" ".join(w[j:j + n]).lower() for j in range(len(w) - n + 1)}
+    seen = set().union(*(grams(w) for w in runs(old))) if runs(old) else set()
+    total = copied = 0
+    for w in runs(new):
+        g = grams(w)
+        total += len(w)
+        copied += len(w) if len(g & seen) >= len(g) / 2 else 0
+    return round(copied / total, 2) if total else 0.0
+
+
+# Booking or offer widgets another site loads into the page (script that builds an iframe, or the iframe itself).
+# Google may credit their text to the page only when it runs the script; AI assistants' crawlers do not run it.
+EMBED_HINTS = ("ka-embed", "inschrijven.kampadmin.be", "/embed/")
+NOT_CONTENT = ("youtube", "vimeo", "google.com/maps", "maps.google", "googletagmanager", "recaptcha")
+
+
+def embeds(c: dict) -> int:
+    """Pages whose main content another site loads in (a widget or iframe of another host)."""
+    host = urlparse(c["base"]).netloc
+    n = 0
+    for pg in c["pages"]:
+        srcs = [urljoin(pg["url"], x) for x in pg["page"].frames] if pg["status"] == 200 else []
+        n += any(urlparse(u).netloc not in ("", host) and any(h in u for h in EMBED_HINTS)
+                 and not any(x in u for x in NOT_CONTENT) for u in srcs)
+    return n
+
+
+LINKS_MAX = 150  # internal links of the current site checked for a dead end, 3 at a time: hosts ban faster
+
+
+
+def dead_links(old: dict, new_base: str) -> dict:
+    """Links on the current site's sampled pages that end on an error page, and whether the same address works on
+    the new site (its redirects included). A trust section of the report, never part of the score."""
+    host = urlparse(old["base"]).netloc
+    found: dict[str, str] = {}  # link -> first page it was seen on
+    for pg in old["pages"]:
+        if pg["status"] != 200:
+            continue
+        for h in pg["page"].links:
+            u = urljoin(pg["url"], h).split("#")[0]
+            if urlparse(u).netloc == host and urlparse(u).scheme in ("http", "https") and not re.search(
+                    r"\.(pdf|jpe?g|png|zip|xml)$", u, re.I):
+                found.setdefault(u, urlparse(pg["url"]).path or "/")
+    links = sorted(found)[:LINKS_MAX]
+
+    def status(u: str) -> int:
+        st = fetch(u, method="HEAD")["status"]
+        return fetch(u)["status"] if st in (0, 403, 405) else st  # some hosts refuse HEAD
+    with ThreadPoolExecutor(3) as ex:  # 8 at a time got our IP blocked by a customer's host (2026-12)
+        sts = dict(zip(links, ex.map(status, links)))
+    broken = [u for u in links if sts[u] >= 400]
+    def on_new(u: str) -> int:
+        q = urlparse(u)
+        return fetch(new_base.rstrip("/") + (q.path or "/") + (f"?{q.query}" if q.query else ""))["status"]
+    with ThreadPoolExecutor(8) as ex:
+        new_sts = list(ex.map(on_new, broken))
+    return {"checked": len(links), "broken": [{"path": urlparse(u).path or "/", "on": found[u], "status": sts[u],
+                                                "new_status": n} for u, n in zip(broken, new_sts)]}
+
+
 def run_score(url: str, assume_indexable: bool, use_lh: bool, runs: int, city: str,
               sample: list[str] | None = None, profile: str = "local") -> dict:
     return finish(crawl(url, sample), assume_indexable, use_lh, runs, city, profile)
@@ -486,8 +773,8 @@ def run_score(url: str, assume_indexable: bool, use_lh: bool, runs: int, city: s
 
 def finish(c: dict, assume_indexable: bool, use_lh: bool, runs: int, city: str, profile: str = "local") -> dict:
     speed = (lighthouse(c["base"] + "/", runs) if use_lh else None) or weight_speed(c)
-    s = score_site(c, assume_indexable, city, speed)
-    na = set(LOCAL_ONLY if profile == "online" else ()) | ({"place"} if not s["checks"]["place"]["detail"] else set())
+    s = score_site(c, assume_indexable, city, speed, profile)
+    na = set(ONLINE_NA if profile == "online" else ()) | ({"place"} if not s["checks"]["place"]["detail"] else set())
     s["checks"] = {k: v for k, v in s["checks"].items() if k not in na}  # not scored and never suggested
     s["profile"], s["na"] = profile, sorted(na)
     s["totals"] = totals(s)
@@ -519,7 +806,17 @@ T = {
                       "vermelding in een AI-antwoord kan niemand beloven.",
            "prelaunch": "De nieuwe website houdt zoekmachines nog bewust buiten. Die ene instelling gaat aan bij de "
                         "verhuis naar je eigen domein; de score toont de site vanaf dat moment.",
-           "lang_note": "{k} van de {n} pagina's zijn al aan hun vertaling gekoppeld."},
+           "lang_note": "{k} van de {n} pagina's zijn al aan hun vertaling gekoppeld.",
+           "all_ok": "Alle {n} controles zijn in orde. Wat nu nog helpt, is inhoud:",
+           "embed": "Je aanbod wordt je eigen tekst",
+           "embed_body": "Op je huidige website laadt het aanbod in een venster van een andere website. Google leest dat alleen als het de pagina volledig opbouwt, en "
+                         "AI-assistenten zien daar een lege plek. Op de nieuwe website staat elk aanbod als gewone "
+                         "tekst op je eigen pagina's.",
+           "dead": "Dode links opgevangen",
+           "dead_body": "Op je huidige website leiden {n} links naar een pagina die niet meer bestaat: bezoekers en "
+                        "Google krijgen daar een foutpagina. Op de nieuwe website leiden {k} daarvan naar een pagina "
+                        "die wel bestaat.",
+           "dead_list": "Welke links", "dead_on": "op", "dead_ok": "werkt", "dead_no": "nog niet"},
     "en": {"title": "Your new website is ready to be found much better",
            "title_up": "Your new website will be found better", "title_flat": "How well will you be found?",
            "sub": "In Google and in AI assistants such as ChatGPT, Perplexity and Google AI.",
@@ -538,7 +835,15 @@ T = {
                       "mention in an AI answer.",
            "prelaunch": "The new website still keeps search engines out on purpose. That one setting is switched on "
                         "when it moves to your own domain; the score shows the site from that moment.",
-           "lang_note": "{k} of {n} pages are already linked to their translation."},
+           "lang_note": "{k} of {n} pages are already linked to their translation.",
+           "all_ok": "All {n} checks pass. What still helps now is content:",
+           "embed": "Your offers become your own text",
+           "embed_body": "On your current website the offers load in a window of another website. Google only reads that when it builds the page in full, and AI assistants "
+                         "see an empty space there. On the new website every offer is plain text on your own pages.",
+           "dead": "Dead links caught",
+           "dead_body": "On your current website {n} links lead to a page that no longer exists: visitors and Google "
+                        "get an error page there. On the new website {k} of them lead to a page that does exist.",
+           "dead_list": "Which links", "dead_on": "on", "dead_ok": "works", "dead_no": "not yet"},
 }
 L = {"nl": 0, "en": 1}
 # One plain sentence per part (the part titles live in PARTS).
@@ -625,14 +930,70 @@ def long_date(iso: str, lang: str) -> str:
     return f"{d} {MONTHS[lang][m - 1]} {y}" if lang == "nl" else f"{MONTHS[lang][m - 1]} {d}, {y}"
 
 
+# Next steps once the checks pass: content no crawl can judge, so the report always has somewhere to go.
+# (check it belongs to or None, profiles, (title, why) nl, (title, why) en); skipped while that check is a miss.
+GROWTH = [
+    (None, {"local", "online"},
+     ("Beantwoord onderaan je belangrijkste pagina's de vragen die mensen het vaakst stellen, in je eigen woorden.",
+      "AI-assistenten halen graag een kort, duidelijk antwoord op een concrete vraag aan."),
+     ("Answer the questions people ask most at the bottom of your key pages, in your own words.",
+      "AI assistants like to quote a short, clear answer to a concrete question.")),
+    ("depth", {"local", "online"},
+     ("Geef elke belangrijke pagina een eigen inleiding: wat, voor wie, waar, wanneer en wat het kost.",
+      "Eigen, concrete tekst is wat Google en AI-assistenten aanhalen; algemene tekst zegt hen weinig."),
+     ("Give every key page its own introduction: what, for whom, where, when and what it costs.",
+      "Your own concrete text is what Google and AI assistants quote; generic text tells them little.")),
+    (None, {"online"},
+     ("Zorg dat andere sites naar je aanbod verwijzen: je gemeente, lokale verenigingen, scholen, pers en de "
+      "overzichtssites waar mensen zoeken.", "Wat anderen over je schrijven, weegt voor AI-assistenten het zwaarst; "
+      "je eigen site kan dat niet alleen."),
+     ("Get other sites to link to your offers: your town, local clubs, schools, press and the listing sites where "
+      "people search.", "What others write about you weighs most for AI assistants; your own site cannot do that alone.")),
+    (None, {"online"},
+     ("Vraag tevreden klanten om een review op Google en toon er enkele op de site.",
+      "Reviews wegen mee in Google Maps, en AI-assistenten noemen ze in hun antwoord."),
+     ("Ask happy customers for a Google review and show a few on the site.",
+      "Reviews count in Google Maps, and AI assistants mention them in their answers.")),
+    ("profiles", {"local", "online"},
+     ("Hou je Google-bedrijfsprofiel (je zetel en elke eigen vaste locatie, geen gehuurde zalen) en sociale profielen gelijk met de site.",
+      "Overal dezelfde feiten maken het voor machines zeker dat het om jou gaat."),
+     ("Keep your Google Business Profile (your main address and each permanent venue of your own, no rented halls) and social profiles in line with the site.",
+      "The same facts everywhere make machines sure it is you.")),
+    (None, {"online"},
+     ("Bundel je aanbod per thema of werking op één pagina met een eigen uitleg: mensen zoeken ook op onderwerp.",
+      "Zo'n pagina vangt zoekvragen op een onderwerp op, los van datum of plaats."),
+     ("Gather your offers per theme or line on one page with its own explanation: people also search by topic.",
+      "Such a page catches searches on a topic, whatever the date or place.")),
+    (None, {"local", "online"},
+     ("Werk de site bij zodra er iets verandert en zet nieuw aanbod of nieuws er meteen op.",
+      "Actuele pagina's worden vaker opnieuw gelezen en getoond."),
+     ("Update the site as soon as something changes and add new offers or news right away.",
+      "Pages that stay current are read and shown again more often.")),
+]
+COPIED_AT = 0.4  # share of the new site's running text taken word for word from the current one
+
+
 def pick_ideas(new: dict, lang: str, extra: list[dict], limit: int = 4) -> list[tuple[str, str]]:
-    """Organisation-specific ideas first (from --ideas), then the heaviest checks the new site still misses."""
-    out = [(i["title"], i.get("why", "")) for i in extra if i.get("lang", lang) == lang]
-    misses = sorted(((CHECKS[k][1] * (1 - v["score"]), k) for k, v in new["checks"].items() if v["score"] < 0.9),
+    """Organisation-specific ideas first (from --ideas), then rewriting copied text, then the heaviest checks the new
+    site still misses, then next steps (GROWTH): always `limit` ideas, also on a perfect score."""
+    i = L[lang]
+    out = [(x["title"], x.get("why", "")) for x in extra if x.get("lang", lang) == lang]
+    if new.get("copied", 0) >= COPIED_AT:
+        pct = round(100 * new["copied"])
+        out.append(("Vul de overgenomen teksten aan met de feiten waar mensen naar vragen, te beginnen bij je "
+                    "belangrijkste pagina's.", f"{pct}% van de lopende tekst komt woord voor woord van je huidige "
+                    "website. Dat is prima: zo klopt alles bij de overstap. Winst zit in wat er nog ontbreekt.")
+                   if lang == "nl" else
+                   ("Add the facts people ask about to the copied texts, starting with your key pages.",
+                    f"{pct}% of the running text comes word for word from your current website. That is fine: it "
+                    "keeps every fact right at the switch. The gain is in what is still missing."))
+    misses = sorted(((CHECKS[k][1] * (1 - v["score"]), k) for k, v in new["checks"].items() if v["score"] < 1),
                     reverse=True)
-    for _, k in misses:
-        out.append((CHECKS[k][4][L[lang]], ""))
-    return out[:limit]
+    out += [(CHECKS[k][4][i], "") for _, k in misses]
+    missed = {k for _, k in misses}
+    profile = new.get("profile", "local")
+    out += [(g[2 + i][0], g[2 + i][1]) for g in GROWTH if profile in g[1] and g[0] not in missed]
+    return list(dict.fromkeys(out))[:limit]
 
 
 def bar_pair(old_v: int, new_v: int, t: dict, nums: bool = False) -> str:
@@ -719,6 +1080,24 @@ def render_compare(old: dict, new: dict, lang: str, name: str, rankings: dict | 
                    f'✓ {t["mentioned"]} · ✗ {t["not_mentioned"]}</p><div class="ai">{body}</div>')
     ideas_html = "".join(f'<li><b>{e(a)}</b>{f"<span>{e(b)}</span>" if b else ""}</li>'
                          for a, b in pick_ideas(new, lang, ideas))
+    all_ok = (f'<p class="cap">{e(t["all_ok"].format(n=len(new["checks"])))}</p>'
+              if all(v["score"] >= 1 for v in new["checks"].values()) else "")
+    em = new.get("embeds") or {}
+    embed_html = (f'<div class="part"><div><div class="name">{e(t["embed"])}</div><div class="why">'
+                  f'{e(t["embed_body"])}</div></div><div></div></div>'
+                  if int(em.get("old", 0)) and not int(em.get("new", 0)) else "")
+    dl = new.get("dead_links") or {}
+    dead_html = ""
+    b = dl.get("broken") or []
+    k = sum(1 for x in b if int(x.get("new_status", 0)) == 200)
+    if k:  # only links we really catch: a preview on another path layout cannot show the rest yet
+        rows = "".join(f'<tr><td>{e(x["path"])}</td><td>{e(t["dead_on"])} {e(x["on"])}</td><td class="r">'
+                       f'<span class="pill {"top3" if int(x.get("new_status", 0)) == 200 else "bad"}">'
+                       f'{t["dead_ok"] if int(x.get("new_status", 0)) == 200 else t["dead_no"]}</span></td></tr>'
+                       for x in b[:60])
+        dead_html = (f'<h2>{t["dead"]}</h2><p class="cap">{e(t["dead_body"].format(n=len(b), k=k))}</p>'
+                     f'<details><summary>{t["dead_list"]} ({len(b)})</summary><div class="scroll"><table>{rows}'
+                     f'</table></div></details>')
     notes = [(t["how"], t["method"].format(n=len(new["checks"])) + " " + measured), (t["honest"], t["promise"])]
     if new.get("assume_indexable"):
         notes.append((t["preview"], t["prelaunch"]))
@@ -728,9 +1107,9 @@ def render_compare(old: dict, new: dict, lang: str, name: str, rankings: dict | 
 <style>{CSS}</style></head><body><main>
 <p class="eyebrow">{e(name)}</p><h1>{e(title)}</h1><p class="sub">{e(t["sub"])}</p>
 <section class="channels">{channel("google")}{channel("ai")}</section>{strip}
-<h2>{t["where"]}</h2><section>{parts_html}</section>
-{rank_html}{ai_html}
-<h2>{t["ideas"]}</h2><ol class="ideas">{ideas_html}</ol>
+<h2>{t["where"]}</h2><section>{embed_html}{parts_html}</section>
+{rank_html}{ai_html}{dead_html}
+<h2>{t["ideas"]}</h2>{all_ok}<ol class="ideas">{ideas_html}</ol>
 <div class="notes">{notes_html}</div></main></body></html>"""
 
 
@@ -869,10 +1248,16 @@ def main() -> None:
         new = finish(c_new, ai_flag in ("new", "both"), a.lighthouse, a.runs, a.city, a.profile)
         city = a.city or new["checks"].get("place", {}).get("detail", "")  # same town for both sites
         old = finish(c_old, ai_flag in ("old", "both"), a.lighthouse, a.runs, city, a.profile)
+        new["copied"] = copied_share(c_old, c_new)
+        new["dead_links"] = dead_links(c_old, c_new["base"])
+        new["embeds"] = {"old": embeds(c_old), "new": embeds(c_new), "pages": len(c_old["pages"])}
         if old["speed"]["source"] != new["speed"]["source"]:  # Lighthouse failed for one: same method for both
             sys.stderr.write("speed: Lighthouse missing for one site, both measured by page weight\n")
             new = finish(c_new, ai_flag in ("new", "both"), False, 1, a.city, a.profile)
             old = finish(c_old, ai_flag in ("old", "both"), False, 1, city, a.profile)
+            new["copied"] = copied_share(c_old, c_new)
+            new["dead_links"] = dead_links(c_old, c_new["base"])
+            new["embeds"] = {"old": embeds(c_old), "new": embeds(c_new), "pages": len(c_old["pages"])}
         if a.json:
             Path(a.json).write_text(json.dumps([old, new], indent=1, ensure_ascii=False))
     load = lambda f: json.loads(Path(f).read_text()) if f else None  # noqa: E731
@@ -881,6 +1266,7 @@ def main() -> None:
     for label, s in (("old", old), ("new", new)):
         tt = s["totals"]
         print(f"{label}: overall {tt['overall']} · google {tt['google']} · ai {tt['ai']} · parts {tt['parts']}")
+    print(f"copied from the current site: {round(100 * new.get('copied', 0))}% of the new site's running text")
     print(a.out)
 
 
