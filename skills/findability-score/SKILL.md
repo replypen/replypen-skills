@@ -14,7 +14,7 @@ speed through `pnpm dlx lighthouse` + local Chrome (median of `--runs 3`).
 
 ```bash
 S=~/.agents/skills/findability-score/scripts/score_site.py   # this skill's scripts/ (global install)
-python3 $S compare https://www.old.example https://preview.example --lang nl --name "Praktijk X" \
+python3 $S compare https://www.old.example https://preview.example --lang nl --name "Organisatie X" \
   --assume-indexable new --lighthouse --json scores.json --out report-nl.html \
   [--rankings rankings.json] [--ai-answers ai.json] [--ideas ideas.json]
 python3 $S compare … --reuse --json scores.json --lang en --out report-en.html   # second language, no re-crawl
@@ -28,8 +28,8 @@ python3 $S monthly history.json --lang nl --out monthly.html                    
   tool the project has (one call per term), store the raw answers, pass the summaries:
   `rankings.json` = `{"rows":[{"term","where":"google|maps","position":3|null}]}`,
   `ai.json` = `[{"question","engine","mentioned":true}]`. Present them as "today", measured on the current site.
-- **`ideas.json`** = `[{"title","why","lang"}]`: practice-specific ideas from what you saw (reviews, a page per
-  treatment, an English fact the AI got wrong). Shown first; the heaviest checks the new site still misses fill up.
+- **`ideas.json`** = `[{"title","why","lang"}]`: ideas specific to this organisation from what you saw (reviews, a page per
+  offer, an English fact the AI got wrong). Shown first; the heaviest checks the new site still misses fill up.
 - **Monthly history** = `{"name","sample":bool,"note","launch_after":0,"months":[{"label","google","ai",
   "rankings":{term:pos},"ai_mentions":[n,of],"done":[…],"next":[…]}]}`. `sample: true` shows a "fictional figures"
   callout with `note`; `launch_after` = index of the month after which the new site went live (chart marker).
@@ -48,6 +48,8 @@ python3 $S monthly history.json --lang nl --out monthly.html                    
 
 ## Rules
 
+- Tips and labels stay sector-neutral (this tool scores dentists, camp organisers and more alike): no
+  "practice", "patients" or a schema type of one sector in shared texts; sector words go in `ideas.json`.
 - Never promise rankings or AI mentions: the report's method note says so; keep it.
 - A score is evidence, not a goal: fix what helps visitors ([website-dev seo-geo.md](../website-dev/references/seo-geo.md)),
   never a check for its own sake (no `llms.txt`, no FAQ written for the score).

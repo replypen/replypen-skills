@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How well will a website be found in Google and in AI assistants? Old vs new, in plain words.
 
-    python3 score_site.py compare https://old.example https://new.example --lang nl --name "Praktijk X" \\
+    python3 score_site.py compare https://old.example https://new.example --lang nl --name "Organisatie X" \\
         --out report.html [--assume-indexable new] [--lighthouse] [--rankings r.json] [--ai-answers a.json] [--ideas i.json]
     python3 score_site.py score https://site.example --json site.json [--assume-indexable]
     python3 score_site.py monthly history.json --lang nl --out monthly.html
@@ -41,7 +41,8 @@ AI_FETCHERS = {
 ROBOTS_AGENTS = ["Googlebot", "Bingbot", "Google-Extended", "Applebot", *AI_FETCHERS]
 BUSINESS_TYPES = {"LocalBusiness", "Dentist", "MedicalBusiness", "MedicalClinic", "Physician", "MedicalOrganization",
                   "Organization", "ProfessionalService", "HealthAndBeautyBusiness", "SportsActivityLocation",
-                  "EducationalOrganization", "Corporation", "LodgingBusiness", "TouristAttraction"}
+                  "EducationalOrganization", "Corporation", "LodgingBusiness", "TouristAttraction",
+                  "SportsOrganization", "SportsClub", "SportsTeam", "NGO", "ChildCare", "SummerCamp", "Campground"}
 BUSINESS_FIELDS = ["name", "address", "telephone", "url", "openingHoursSpecification", "geo", "image", "sameAs"]
 MAX_PAGES = 20
 TIMEOUT = 20
@@ -287,12 +288,12 @@ CHECKS = {
     "server_text": ("access", 3, "ga", ("Tekst leesbaar zonder JavaScript", "Text readable without JavaScript"),
                     ("Zet de tekst rechtstreeks in de pagina, niet pas na laden via JavaScript.",
                      "Put the text in the page itself, not loaded later by JavaScript.")),
-    "schema": ("facts", 4, "ga", ("Je praktijk staat als 'bedrijf' in de code", "Your business is described in the code"),
-               ("Voeg op de homepage gestructureerde gegevens (LocalBusiness/Dentist) toe.",
-                "Add structured business data (LocalBusiness/Dentist) to the homepage.")),
+    "schema": ("facts", 4, "ga", ("Wie je bent staat beschreven in de code", "Who you are is described in the code"),
+               ("Beschrijf op de homepage in gestructureerde gegevens wie je bent (schema.org, het type dat bij je past).",
+                "Describe who you are in structured data on the homepage (schema.org, the type that fits you).")),
     "schema_fields": ("facts", 3, "ga", ("Adres, telefoon, uren, kaart en foto zitten erin", "Address, phone, hours, map and photo included"),
-                      ("Vul de bedrijfsgegevens aan: openingsuren, ligging op de kaart, foto en profielen (Google Maps).",
-                       "Complete the business data: opening hours, map location, photo and profiles (Google Maps).")),
+                      ("Vul die gegevens aan waar ze bestaan: adres, ligging op de kaart, foto, openingsuren en profielen.",
+                       "Complete that data where it exists: address, map location, photo, opening hours and profiles.")),
     "schema_valid": ("facts", 2, "ga", ("De gegevens bevatten geen fouten", "The data has no errors"),
                      ("Herstel de gestructureerde gegevens die niet ingelezen kunnen worden.",
                       "Fix structured data that cannot be read.")),
@@ -302,8 +303,8 @@ CHECKS = {
     "contact_links": ("facts", 1, "g", ("Bellen of mailen met één tik", "Call or mail with one tap"),
                       ("Maak telefoon en e-mail klikbaar (tel:/mailto:).", "Make phone and e-mail clickable (tel:/mailto:).")),
     "faq": ("answers", 3, "a", ("Antwoorden op veelgestelde vragen", "Answers to frequently asked questions"),
-            ("Zet de vragen die patiënten echt stellen met hun antwoord op een pagina.",
-             "Put the questions customers really ask, with their answers, on a page.")),
+            ("Zet de vragen die mensen echt stellen met hun antwoord op een pagina.",
+             "Put the questions people really ask, with their answers, on a page.")),
     "faq_schema": ("answers", 1, "ga", ("Die vragen zijn ook voor machines gemarkeerd", "Those questions are marked up for machines"),
                    ("Markeer de bestaande vragenlijst als FAQPage.", "Mark the existing question list up as FAQPage.")),
     "depth": ("answers", 2, "a", ("Genoeg uitleg per pagina", "Enough explanation per page"),
@@ -540,8 +541,8 @@ PART_WHY = {
               "Every page has its own title and a short summary that Google shows in its results."),
     "access": ("Google en AI-assistenten mogen elke pagina lezen en krijgen de tekst meteen te zien.",
                "Google and AI assistants may read every page and get the text straight away."),
-    "facts": ("Naam, adres, telefoon, ligging en team staan zo in de code dat machines ze zeker juist overnemen.",
-              "Name, address, phone, location and team are in the code so machines copy them correctly."),
+    "facts": ("Naam, adres, telefoon en ligging staan zo in de code dat machines ze zeker juist overnemen.",
+              "Name, address, phone and location are in the code so machines copy them correctly."),
     "answers": ("De vragen die mensen stellen staan met hun antwoord op de site, met duidelijke tussenkoppen.",
                 "The questions people ask are answered on the site, under clear headings."),
     "languages": ("Google weet welke Engelse pagina bij welke Nederlandse hoort.",
@@ -619,7 +620,7 @@ def long_date(iso: str, lang: str) -> str:
 
 
 def pick_ideas(new: dict, lang: str, extra: list[dict], limit: int = 4) -> list[tuple[str, str]]:
-    """Practice-specific ideas first (from --ideas), then the heaviest checks the new site still misses."""
+    """Organisation-specific ideas first (from --ideas), then the heaviest checks the new site still misses."""
     out = [(i["title"], i.get("why", "")) for i in extra if i.get("lang", lang) == lang]
     misses = sorted(((CHECKS[k][1] * (1 - v["score"]), k) for k, v in new["checks"].items() if v["score"] < 0.9),
                     reverse=True)
@@ -833,7 +834,7 @@ def main() -> None:
             p.add_argument("--assume-indexable", choices=["old", "new", "both"], help="treat a preview's noindex as off")
             p.add_argument("--rankings", help='{"rows":[{"term","where":"google|maps","position"}]}')
             p.add_argument("--ai-answers", help='[{"question","engine","mentioned":bool}]')
-            p.add_argument("--ideas", help='[{"title","why","lang"}] practice-specific ideas, shown first')
+            p.add_argument("--ideas", help='[{"title","why","lang"}] organisation-specific ideas, shown first')
             p.add_argument("--reuse", action="store_true", help="reuse --json scores instead of re-crawling")
         else:
             p.add_argument("--assume-indexable", action="store_true")
