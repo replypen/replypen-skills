@@ -197,6 +197,11 @@ class OnlineProfileTest(unittest.TestCase):
         self.assertEqual(res["offer_facts"]["score"], 0.0)
         self.assertIn("venster", res["offer_facts"]["detail"])
 
+    def test_birth_years_count_as_an_age(self):
+        body = OFFER.format(title="Kamp Gent", town="Gent", start="2999-07-05",
+                            body="Van 5 juli in Gent, 120 euro, voor kinderen geboren 2016 - 2019.").replace('"typicalAgeRange":"6-12",', '')
+        self.assertEqual(s.score_site(self.crawl([body], []), profile="online")["checks"]["offer_facts"]["score"], 1.0)
+
     def test_a_venue_page_counts_as_a_landing_page(self):
         body = OFFER.format(title="Kamp Gent", town="Gent", start="2999-07-05", body=FACTS)
         res = s.score_site(self.crawl([body], ["/kampen/locaties/sporthal-de-pit"]), profile="online")["checks"]

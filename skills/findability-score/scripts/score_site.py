@@ -13,6 +13,7 @@ shells out to `pnpm dlx lighthouse` + local Chrome for mobile speed. See ../SKIL
 from __future__ import annotations
 
 import argparse
+import gzip
 import html
 import json
 import re
@@ -22,6 +23,7 @@ import tempfile
 import time
 import unicodedata
 import urllib.robotparser
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from html.parser import HTMLParser
@@ -75,6 +77,11 @@ def fetch(url: str, ua: str = BROWSER_UA, method: str = "GET") -> dict:
             first = r.read(1)
             ttfb = time.monotonic() - t0
             raw = first + (r.read(3_000_000) if method == "GET" else b"")
+            enc = (r.headers.get("Content-Encoding") or "").lower()
+            try:  # some hosts compress whatever the request asked for (a gzip body scored a site 45 instead of 71)
+                raw = gzip.decompress(raw) if "gzip" in enc else zlib.decompress(raw) if "deflate" in enc else raw
+            except (OSError, zlib.error, EOFError):
+                pass
             try:
                 body = raw.decode(r.headers.get_content_charset() or "utf-8", "replace")
             except LookupError:  # unknown charset name
@@ -535,7 +542,9 @@ def online_checks(c: dict, ok: list[dict], biz: list[dict]) -> dict[str, tuple[f
     any_date = rf"\b\d{{1,2}}\s*[/.]\s*\d{{1,2}}\b|\b\d{{1,2}}\s+({months})\b"
     any_price = r"€\s?\d+|\b\d+([,.]\d+)?\s?(€|euro|eur)\b|\bgratis\b|\bfree\b"
     age_rx = (r"\b\d{1,2}\s*(-|–|tot|à|to)\s*\d{1,2}\s*(jaar|j\b|years|ans)|"
-              r"\b(vanaf|from|dès)\s*\d{1,2}\s*(jaar|years|ans)|\b\d{1,2}\s*(jaar|years|ans)\b")
+              r"\b(vanaf|from|dès)\s*\d{1,2}\s*(jaar|years|ans)|\b\d{1,2}\s*(jaar|years|ans)\b|"
+              r"\b(geboren|geboortejaar|born|né)\D{0,12}(19|20)\d{2}|\b\d(ste|de|e)?\s*(-|–|tot)?\s*\d?(ste|de|e)?\s*"
+              r"(leerjaar|kleuterklas|middelbaar)")
 
     def facts_seen(p: Page, o: dict) -> float:
         """Date, town, price and age as text: the offer's own values when its code names them, else any of that kind."""
@@ -569,10 +578,11 @@ def online_checks(c: dict, ok: list[dict], biz: list[dict]) -> dict[str, tuple[f
                 groups.setdefault(path.rsplit("/", 1)[0], []).append(p)
         biggest = [p for p in max(groups.values(), key=len, default=[]) if not embedded(p)]
         seen = [facts_seen(p, {}) for p in biggest] if len(biggest) >= 2 else []
-    seen += widget
+    in_widget = not seen and bool(widget)  # a booking page with the widget is no offer page when offers have their own
+    seen = seen or widget
     if seen:
         res["offer_facts"] = (sum(seen) / len(seen), f"{len(seen)} aanbodpagina's"
-                              + (f", {len(widget)} in een venster van een andere site" if widget else ""))
+                              + (" in een venster van een andere site" if in_widget else ""))
     def last_day(o: dict) -> datetime | None:
         inst = o.get("hasCourseInstance") if isinstance(o.get("hasCourseInstance"), list) else [o.get("hasCourseInstance")]
         ds = [when(x.get("endDate") or x.get("startDate")) for x in [o, *inst] if isinstance(x, dict)
