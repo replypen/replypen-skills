@@ -171,7 +171,7 @@ def test_proposal_page_keeps_a_transparent_logo_transparent(tmp_path):
             assert im.getpixel((30, 15))[3] == 0, name  # the background is still see-through
 
 
-def test_proposal_page_findability_last_moves_the_section_to_the_end(tmp_path):
+def test_proposal_page_findability_last_moves_the_section_before_the_closing_call(tmp_path):
     import json
     page = _load("proposal_page")
     (tmp_path / "scores.json").write_text(json.dumps([
@@ -188,4 +188,4 @@ def test_proposal_page_findability_last_moves_the_section_to_the_end(tmp_path):
     (tmp_path / "proposal.json").write_text(json.dumps(spec))
     html = page.build(tmp_path / "proposal.json", tmp_path / "out", "").read_text()
     assert html.count('id="fx-t"') == 1
-    assert html.index('id="slot-t"') < html.index('id="fx-t"') < html.index("</main>")  # after the closing call to action
+    assert html.index('id="other-t"') < html.index('id="fx-t"') < html.index('id="slot-t"')  # 4th: before the closing call

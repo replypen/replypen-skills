@@ -42,8 +42,9 @@ proposal.json (paths relative to the file):
                                   # findability section becomes a teaser for the optional monthly report: today's
                                   # measured tiles + a mail preview of an example report six months on (findability-
                                   # service `fs.py sample`, same sample.json, rendered at url) + one button to it
-  "findability_last": true,       # optional, primary layout: the findability/monthly section goes to the very end of
-                                  # the page (after the closing call to action) instead of right under the proposal
+  "findability_last": true,       # optional, primary layout: the findability/monthly section goes last before the
+                                  # closing call to action (after before/after and the other styles) instead of right
+                                  # under the proposal
   "credit": {"html": "<div class=\"made-by\">…</div>", "css": "/assets/made-by.css"},   # optional: the company's
                                   # required credit line (trusted markup, inserted before </body>; template comments
                                   # such as a site include's {%- comment -%} are dropped: this page is not rendered)
@@ -866,13 +867,13 @@ def build(spec_path: Path, out: Path, url_base: str | None = None) -> Path:
   <p class="lead">{e(t['other_lead'])}</p>
   <div class="richtingen" style="--n:{len(rest)}">{''.join(cards)}</div>
 </section>""")
+        if spec.get("findability_last"):
+            body.append(fx_html)
         body.append(f"""<section class="slot" aria-labelledby="slot-t">
   <p class="letter">{e(t['proposal'])}</p><h2 id="slot-t">{e(first['name'])}</h2>
   <p class="pitch">{e(first.get('pitch'))}</p>
   <p class="knoppen">{ext(first['url'], t['open'], t, 'btn big')}</p>
 </section>""")
-        if spec.get("findability_last"):
-            body.append(fx_html)
     else:
         cards = []
         for d in dirs:
