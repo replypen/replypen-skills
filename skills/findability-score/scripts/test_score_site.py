@@ -106,6 +106,15 @@ class CrawlSampleTest(unittest.TestCase):
         self.assertEqual(len(urls), s.MAX_PAGES)
         self.assertIn("https://x.example/products/one", urls)  # 30 /aNN pages listed first no longer crowd it out
 
+    def test_small_site_keeps_sitemap_order_and_bad_links_do_not_raise(self):
+        def fake(url, ua=s.BROWSER_UA, method="GET"):
+            locs = "".join(f"<url><loc>https://x.example/p{i}</loc></url>" for i in range(14, -1, -1))
+            body = f"<urlset>{locs}</urlset>" if url.endswith("sitemap.xml") else GOOD + '<a href="http://[bad">x</a>'
+            return {"url": url, "status": 200, "headers": {}, "body": body, "bytes": len(body), "ttfb": 0.1}
+        s.fetch = fake
+        urls = [p["url"] for p in s.crawl("https://x.example")["pages"]]
+        self.assertEqual(urls[1:4], ["https://x.example/p14", "https://x.example/p13", "https://x.example/p12"])
+
     def test_spread_samples_big_page_types_in_proportion(self):
         locs = [f"https://x.example/kampen/k{i}" for i in range(200)] + [f"https://x.example/nieuws/n{i}" for i in range(20)]
         picked = s.spread(locs, ["/", "https://x.example/nieuws/n3"], 10)[:s.MAX_PAGES - 1]
@@ -175,6 +184,13 @@ class OnlineProfileTest(unittest.TestCase):
         self.assertEqual(bad["offer_place"]["score"], 0.0)
         self.assertEqual(bad["place_pages"]["score"], 0.0)
 
+    def test_odd_offer_data_never_crashes_or_earns_credit(self):
+        odd = OFFER.format(title="Kamp Gent", town="Gent", start="2027-13-05", body="Referentie 05/07. Agentcode 120.")
+        odd = odd.replace('"typicalAgeRange":"6-12"', '"typicalAgeRange":null')
+        res = s.score_site(self.crawl([odd], []), profile="online")["checks"]
+        self.assertLess(res["offers"]["score"], 1.0)  # empty age is no age
+        self.assertLess(res["offer_facts"]["score"], 1.0)  # a bare 120 is no price
+
     def test_a_venue_page_counts_as_a_landing_page(self):
         body = OFFER.format(title="Kamp Gent", town="Gent", start="2999-07-05", body=FACTS)
         res = s.score_site(self.crawl([body], ["/kampen/locaties/sporthal-de-pit"]), profile="online")["checks"]
@@ -209,7 +225,9 @@ class TrustSectionsTest(unittest.TestCase):
                        '<iframe src="https://www.youtube.com/embed/x"></iframe></body></html>')
         self.assertEqual(s.embeds(old), 1)
         self.assertEqual(s.embeds(crawl_of(GOOD)), 0)
-        res = scored(GOOD) | {"embeds": {"old": 1, "new": 0, "pages": 1},
+        res = scored(GOOD)
+        res["checks"]["offer_facts"] = {"score": 1.0, "detail": ""}  # the claim needs offers readable on the new site
+        res |= {"embeds": {"old": 1, "new": 0, "pages": 1},
                               "dead_links": {"checked": 9, "broken": [{"path": "/oud", "on": "/", "status": 404,
                                                                        "new_status": 200}]}}
         page = s.render_compare(scored(BAD), res, "nl", "X", None, None, [])

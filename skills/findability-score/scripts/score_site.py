@@ -23,7 +23,7 @@ import time
 import unicodedata
 import urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -104,8 +104,6 @@ class Page(HTMLParser):
         self.links: list[str] = []
         self.ld: list[str] = []
         self.summaries = 0
-        self.summary_texts: list[str] = []
-        self.quotes = 0  # <blockquote>: visible testimonials without review markup
         self.frames: list[str] = []  # iframe and script sources: content another site loads into this page
         self.accordions = 0  # CMS accordion items (class accordion / faq-item): an FAQ without <details>
         self.text: list[str] = []
@@ -137,13 +135,11 @@ class Page(HTMLParser):
             self._buf = []
         elif tag == "summary":
             self.summaries += 1
-        elif tag == "blockquote":
-            self.quotes += 1
         elif tag in ("iframe", "script") and a.get("src"):
             self.frames.append(a["src"])
         if re.search(r"(^|\s)(accordion|accordion-item|faq-item|faq-question)(\s|$)", a.get("class", "")):
             self.accordions += 1
-        if tag in ("title", "h1", "h2", "h3", "summary"):
+        if tag in ("title", "h1", "h2", "h3"):
             self._cap, self._buf = tag, []
             if tag == "h1":
                 self.h1 += 1
@@ -160,8 +156,6 @@ class Page(HTMLParser):
                 # the first <title> outside <svg>: inline icons carry their own <title> ("angle-up icon")
                 if not self.title and "svg" not in self._stack:
                     self.title = txt
-            elif tag == "summary":
-                self.summary_texts.append(txt)
             else:
                 self.headings.append(txt)
             self._cap = None
@@ -178,10 +172,6 @@ class Page(HTMLParser):
     @property
     def words(self) -> list[str]:
         return " ".join(self.text).split()
-
-    @property
-    def questions(self) -> list[str]:
-        return [q.lower() for q in self.summary_texts + [h for h in self.headings if h.endswith("?")] if q]
 
 
 def parse(body: str) -> Page:
@@ -246,9 +236,13 @@ def crawl(base: str, sample: list[str] | None = None) -> dict:
                 else:
                     locs.append(loc)
     urls = [base + "/"]
-    menu = [urljoin(base + "/", h) for h in parse(home["body"]).links]
-    candidates = [rebase(u, base) for u in sample] if sample else spread(
-        [rebase(u, base) for u in locs], menu, MAX_PAGES // 2) if locs else menu
+    if sample:
+        candidates = [rebase(u, base) for u in sample]
+    else:
+        menu = [u for u in (join(base + "/", h) for h in parse(home["body"]).links) if u]
+        mapped = [rebase(u, base) for u in locs]
+        # a site that fits in the sample keeps the sitemap's order (scores of small sites stay as they were)
+        candidates = (spread(mapped, menu, MAX_PAGES // 2) if len(mapped) >= MAX_PAGES else mapped) or menu
     for u in candidates:
         u = u.split("#")[0]
         if urlparse(u).netloc == host and u not in urls and not re.search(r"\.(pdf|jpe?g|png|zip|xml)$", u, re.I):
@@ -265,6 +259,14 @@ def crawl(base: str, sample: list[str] | None = None) -> dict:
                       "x_robots": r["headers"].get("x-robots-tag", ""), "bytes": r["bytes"], "ttfb": r["ttfb"]})
     return {"base": base, "home": home, "robots": robots, "sitemap_ok": sitemap_ok, "pages": pages, "bots": bots,
             "paths": sorted({urlparse(u).path for u in locs})}
+
+
+def join(base: str, href: str) -> str:
+    """urljoin that returns "" for a malformed link (http://[bad) instead of raising."""
+    try:
+        return urljoin(base, href)
+    except ValueError:
+        return ""
 
 
 def spread(locs: list[str], menu: list[str], menu_cap: int) -> list[str]:
@@ -429,6 +431,21 @@ def frac(xs) -> float:
     return sum(1 for x in xs if x) / len(xs) if xs else 0.0
 
 
+def has(o: dict, k: str) -> bool:
+    return o.get(k) not in (None, "", [], {})
+
+
+def when(v) -> datetime | None:
+    """A schema date or datetime as an aware datetime (a bare date = end of that day); None when invalid."""
+    try:
+        d = datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if len(str(v).strip()) <= 10:
+        d = d.replace(hour=23, minute=59)
+    return d if d.tzinfo else d.astimezone()
+
+
 def is_offer(o: dict) -> bool:
     return any(t.endswith("Event") or t in {"Course", "Festival"} | PRICE_ONLY for t in types(o))
 
@@ -438,14 +455,14 @@ def offer_complete(o: dict) -> float:
     inst = [x for x in (o.get("hasCourseInstance") if isinstance(o.get("hasCourseInstance"), list)
                         else [o.get("hasCourseInstance")]) if isinstance(x, dict)]
     offers = o.get("offers") if isinstance(o.get("offers"), list) else [o.get("offers")]
-    price = any(isinstance(x, dict) and ("price" in x or "lowPrice" in x) for x in offers) or bool(
+    price = any(isinstance(x, dict) and (has(x, "price") or has(x, "lowPrice")) for x in offers) or bool(
         o.get("isAccessibleForFree"))
     if types(o) & PRICE_ONLY:
         return float(price)
-    date_ok = any(k in o for k in ("startDate", "eventSchedule")) or any("startDate" in x or "courseSchedule" in x
-                                                                          for x in inst)
-    place = "location" in o or any("location" in x for x in inst)
-    age = "typicalAgeRange" in o or any(k in o for k in ("audience", "suggestedMinAge"))
+    date_ok = any(has(o, k) for k in ("startDate", "eventSchedule")) or any(
+        has(x, "startDate") or has(x, "courseSchedule") for x in inst)
+    place = has(o, "location") or any(has(x, "location") for x in inst)
+    age = any(has(o, k) for k in ("typicalAgeRange", "audience", "suggestedMinAge"))
     return (date_ok + place + price + age) / 4
 
 
@@ -488,16 +505,20 @@ def online_checks(c: dict, ok: list[dict], biz: list[dict]) -> dict[str, tuple[f
         one_town = len({t for t, _ in places}) == 1
         head = (home.title + " " + " ".join(home.headings[:1])).lower()
 
+        host = urlparse(c["base"]).netloc
         offer_dirs = {urlparse(o["url"]).path.rstrip("/").rsplit("/", 1)[0] for o, os_ in zip(ok, per_page) if os_}
-        menu = {urlparse(urljoin(c["base"] + "/", h)).path for h in home.links}
 
         def lists_offers(path: str) -> bool:
+            """The landing page links to at least one page of the offer pages' own kind, on this site."""
             r = fetch(c["base"] + path)
-            got = {urlparse(urljoin(r["url"], h)).path for h in parse(r["body"]).links} if r["status"] == 200 else set()
-            return any(q.rstrip("/").rsplit("/", 1)[0] in offer_dirs and q not in menu and q != path for q in got)
+            if r["status"] != 200:
+                return False
+            got = {urlparse(u) for u in (join(r["url"], h) for h in parse(r["body"]).links) if u}
+            return any(q.netloc == host and q.path.rstrip("/").rsplit("/", 1)[0] in offer_dirs
+                       and q.path.rstrip("/") not in offer_dirs | {path.rstrip("/")} for q in got)
 
         def landing(town: str, venue: str) -> bool:
-            if one_town and town.lower() in head:
+            if one_town and re.search(rf"(?<!\w){re.escape(town.lower())}(?!\w)", head):
                 return True
             cands = [pa for pa in c.get("paths", []) if any(
                 seg == slug(town) or seg.endswith("-" + slug(town)) or venue and seg == slug(venue)
@@ -508,34 +529,35 @@ def online_checks(c: dict, ok: list[dict], biz: list[dict]) -> dict[str, tuple[f
         res["place_pages"] = (len(own) / len(places), f"{len(own)}/{len(places)} plaatsen: " +
                               ", ".join(v or t for t, v in places)[:80])
     # facts a parent (and a machine reading only the text) sees: the offer's own date, town, age and price
+    months = "|".join(m.replace(" ", "|") for m in MONTHS_ALL.values())
+    any_date = rf"\b\d{{1,2}}\s*[/.]\s*\d{{1,2}}\b|\b\d{{1,2}}\s+({months})\b"
+    any_price = r"€\s?\d+|\b\d+([,.]\d+)?\s?(€|euro|eur)\b|\bgratis\b|\bfree\b"
+    age_rx = (r"\b\d{1,2}\s*(-|–|tot|à|to)\s*\d{1,2}\s*(jaar|j\b|years|ans)|"
+              r"\b(vanaf|from|dès)\s*\d{1,2}\s*(jaar|years|ans)|\b\d{1,2}\s*(jaar|years|ans)\b")
+
     def facts_seen(p: Page, o: dict) -> float:
+        """Date, town, price and age as text: the offer's own values when its code names them, else any of that kind."""
         text = " ".join(p.words).lower()
-        hits = []
-        d = str(o.get("startDate", ""))[:10]
-        if not o:
-            months = "|".join(m.replace(" ", "|") for m in MONTHS_ALL.values())
-            hits.append(bool(re.search(rf"\b\d{{1,2}}\s*[/.]\s*\d{{1,2}}\b|\b\d{{1,2}}\s+({months})\b", text)))
-            hits.append(bool(re.search(r"€\s?\d+|\b\d+([,.]\d+)?\s?(€|euro|eur)\b", text)))
-        elif re.match(r"\d{4}-\d{2}-\d{2}$", d):
-            day, mon = int(d[8:]), int(d[5:7])
-            names = [m.split()[mon - 1] for m in MONTHS_ALL.values()]
-            hits.append(bool(re.search(rf"\b0?{day}\s*[/.-]\s*0?{mon}\b", text) or any(
-                re.search(rf"\b{day}\s+{n}", text) for n in names)))
-        town = town_of(o)
-        if town:
-            hits.append(town.lower() in text)
+        d = when(o.get("startDate")) if has(o, "startDate") else None
+        if d:
+            names = [m.split()[d.month - 1] for m in MONTHS_ALL.values()]
+            date_ok = bool(re.search(rf"\b0?{d.day}\s*[/.-]\s*0?{d.month}\b", text) or any(
+                re.search(rf"\b{d.day}\s+{n}\b", text) for n in names))
+        else:
+            date_ok = bool(re.search(any_date, text))
         offers = o.get("offers") if isinstance(o.get("offers"), list) else [o.get("offers")]
         price = next((str(x.get("price") or x.get("lowPrice")) for x in offers if isinstance(x, dict)
-                      and (x.get("price") or x.get("lowPrice"))), "")
-        if price:
-            whole = price.split(".")[0].split(",")[0]
-            hits.append(bool(re.search(rf"\b{re.escape(whole)}([,.]\d+)?\b", text)))
-        hits.append(bool(re.search(r"\b\d{1,2}\s*(-|–|tot|à|to)\s*\d{1,2}\s*(jaar|j\b|years|ans)|"
-                                   r"\b(vanaf|from|dès)\s*\d{1,2}\s*(jaar|years|ans)|\b\d{1,2}\+", text)))
+                      and (has(x, "price") or has(x, "lowPrice"))), "")
+        whole = re.escape(price.split(".")[0].split(",")[0]) if price else ""
+        price_ok = bool(re.search(rf"€\s?{whole}\b|\b{whole}([,.]\d+)?\s?(€|euro|eur)\b" if whole else any_price, text))
+        hits = [date_ok, price_ok, bool(re.search(age_rx, text))]
+        town = town_of(o)
+        if town:  # no town known: three facts, not a free fourth
+            hits.append(town.lower() in text)
         return sum(hits) / len(hits)
     seen = [facts_seen(p, os_[0]) for p, os_ in zip(pp, per_page) if os_]
     if not seen:  # no offer in the code: the biggest group of pages outside the menu stands in for the offer pages
-        menu = {urlparse(urljoin(c["base"] + "/", h)).path.rstrip("/") for h in home.links}
+        menu = {urlparse(join(c["base"] + "/", h)).path.rstrip("/") for h in home.links}
         groups: dict[str, list[Page]] = {}
         for o, p in zip(ok[1:], pp[1:]):
             path = urlparse(o["url"]).path.rstrip("/")
@@ -545,12 +567,19 @@ def online_checks(c: dict, ok: list[dict], biz: list[dict]) -> dict[str, tuple[f
         seen = [facts_seen(p, {}) for p in biggest] if len(biggest) >= 2 else []
     if seen:
         res["offer_facts"] = (sum(seen) / len(seen), f"{len(seen)} aanbodpagina's")
-    dated = [str(o.get("endDate") or o.get("startDate"))[:10] for o in offers if o.get("endDate") or o.get("startDate")]
-    dated = [d for d in dated if re.match(r"\d{4}-\d{2}-\d{2}$", d)]
+    def last_day(o: dict) -> datetime | None:
+        inst = o.get("hasCourseInstance") if isinstance(o.get("hasCourseInstance"), list) else [o.get("hasCourseInstance")]
+        ds = [when(x.get("endDate") or x.get("startDate")) for x in [o, *inst] if isinstance(x, dict)
+              and (has(x, "endDate") or has(x, "startDate"))]
+        ds = [d for d in ds if d]
+        return max(ds) if ds else None
+    dated = [d for d in map(last_day, offers) if d]
     if dated:
-        past = sum(1 for d in dated if d < date.today().isoformat())
+        now = datetime.now().astimezone()
+        past = sum(1 for d in dated if d < now)
         res["offers_current"] = (1 - past / len(dated), f"{past}/{len(dated)} voorbij")
-    same_as = [o.get("sameAs") for o in biz if o.get("sameAs")]
+    same_as = [x for o in biz for x in (o.get("sameAs") if isinstance(o.get("sameAs"), list) else [o.get("sameAs")])
+               if isinstance(x, str) and x.startswith("http")]
     res["profiles"] = (1.0 if same_as else 0.0, "")
     return res
 
@@ -699,25 +728,21 @@ def weight_speed(c: dict) -> dict:
 
 
 def copied_share(old: dict, new: dict, n: int = 8) -> float:
-    """Share of the new site's running text (text runs of 12+ words: no menus or buttons) whose 8-word sequences
-    mostly appear on the old site. Only the sampled pages count, so it errs low."""
+    """Share of the new site's 8-word sequences (in text runs of 12+ words: no menus or buttons) found word for word
+    on the old site. Only the sampled pages count, so it errs low."""
     def runs(c):
         return [r.split() for p in c["pages"] if p["status"] == 200 for r in p["page"].text if len(r.split()) >= 12]
 
     def grams(w):
         return {" ".join(w[j:j + n]).lower() for j in range(len(w) - n + 1)}
     seen = set().union(*(grams(w) for w in runs(old))) if runs(old) else set()
-    total = copied = 0
-    for w in runs(new):
-        g = grams(w)
-        total += len(w)
-        copied += len(w) if len(g & seen) >= len(g) / 2 else 0
-    return round(copied / total, 2) if total else 0.0
+    mine = set().union(*(grams(w) for w in runs(new))) if runs(new) else set()
+    return round(len(mine & seen) / len(mine), 2) if mine else 0.0
 
 
 # Booking or offer widgets another site loads into the page (script that builds an iframe, or the iframe itself).
 # Google may credit their text to the page only when it runs the script; AI assistants' crawlers do not run it.
-EMBED_HINTS = ("ka-embed", "inschrijven.kampadmin.be", "/embed/")
+EMBED_HINTS = ("ka-embed", "inschrijven.kampadmin.be")
 NOT_CONTENT = ("youtube", "vimeo", "google.com/maps", "maps.google", "googletagmanager", "recaptcha")
 
 
@@ -756,11 +781,14 @@ def dead_links(old: dict, new_base: str) -> dict:
         return fetch(u)["status"] if st in (0, 403, 405) else st  # some hosts refuse HEAD
     with ThreadPoolExecutor(3) as ex:  # 8 at a time got our IP blocked by a customer's host (2026-12)
         sts = dict(zip(links, ex.map(status, links)))
-    broken = [u for u in links if sts[u] >= 400]
+    broken = [u for u in links if sts[u] in (404, 410)]  # a 429 or 5xx is a busy host, not a missing page
+
     def on_new(u: str) -> int:
         q = urlparse(u)
-        return fetch(new_base.rstrip("/") + (q.path or "/") + (f"?{q.query}" if q.query else ""))["status"]
-    with ThreadPoolExecutor(8) as ex:
+        r = fetch(new_base.rstrip("/") + (q.path or "/") + (f"?{q.query}" if q.query else ""))
+        soft404 = re.search(r"\b404\b|niet gevonden|not found|bestaat niet", parse(r["body"]).title.lower())
+        return 404 if r["status"] == 200 and soft404 else r["status"]
+    with ThreadPoolExecutor(3) as ex:
         new_sts = list(ex.map(on_new, broken))
     return {"checked": len(links), "broken": [{"path": urlparse(u).path or "/", "on": found[u], "status": sts[u],
                                                 "new_status": n} for u, n in zip(broken, new_sts)]}
@@ -1085,7 +1113,8 @@ def render_compare(old: dict, new: dict, lang: str, name: str, rankings: dict | 
     em = new.get("embeds") or {}
     embed_html = (f'<div class="part"><div><div class="name">{e(t["embed"])}</div><div class="why">'
                   f'{e(t["embed_body"])}</div></div><div></div></div>'
-                  if int(em.get("old", 0)) and not int(em.get("new", 0)) else "")
+                  if int(em.get("old", 0)) and not int(em.get("new", 0))
+                  and new["checks"].get("offer_facts", {}).get("score", 0) >= 0.5 else "")
     dl = new.get("dead_links") or {}
     dead_html = ""
     b = dl.get("broken") or []
@@ -1248,16 +1277,13 @@ def main() -> None:
         new = finish(c_new, ai_flag in ("new", "both"), a.lighthouse, a.runs, a.city, a.profile)
         city = a.city or new["checks"].get("place", {}).get("detail", "")  # same town for both sites
         old = finish(c_old, ai_flag in ("old", "both"), a.lighthouse, a.runs, city, a.profile)
-        new["copied"] = copied_share(c_old, c_new)
-        new["dead_links"] = dead_links(c_old, c_new["base"])
-        new["embeds"] = {"old": embeds(c_old), "new": embeds(c_new), "pages": len(c_old["pages"])}
         if old["speed"]["source"] != new["speed"]["source"]:  # Lighthouse failed for one: same method for both
             sys.stderr.write("speed: Lighthouse missing for one site, both measured by page weight\n")
             new = finish(c_new, ai_flag in ("new", "both"), False, 1, a.city, a.profile)
             old = finish(c_old, ai_flag in ("old", "both"), False, 1, city, a.profile)
-            new["copied"] = copied_share(c_old, c_new)
-            new["dead_links"] = dead_links(c_old, c_new["base"])
-            new["embeds"] = {"old": embeds(c_old), "new": embeds(c_new), "pages": len(c_old["pages"])}
+        new["copied"] = copied_share(c_old, c_new)
+        new["dead_links"] = dead_links(c_old, c_new["base"])
+        new["embeds"] = {"old": embeds(c_old), "new": embeds(c_new), "pages": len(c_old["pages"])}
         if a.json:
             Path(a.json).write_text(json.dumps([old, new], indent=1, ensure_ascii=False))
     load = lambda f: json.loads(Path(f).read_text()) if f else None  # noqa: E731
