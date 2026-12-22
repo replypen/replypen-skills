@@ -15,12 +15,16 @@ speed through `pnpm dlx lighthouse` + local Chrome (median of `--runs 3`).
 ```bash
 S=~/.agents/skills/findability-score/scripts/score_site.py   # this skill's scripts/ (global install)
 python3 $S compare https://www.old.example https://preview.example --lang nl --name "Organisatie X" \
-  --assume-indexable new --lighthouse --json scores.json --out report-nl.html \
+  --assume-indexable new --lighthouse --profile local|online --json scores.json --out report-nl.html \
   [--rankings rankings.json] [--ai-answers ai.json] [--ideas ideas.json]
 python3 $S compare … --reuse --json scores.json --lang en --out report-en.html   # second language, no re-crawl
 python3 $S monthly history.json --lang nl --out monthly.html                     # month-by-month report
 ```
 
+- **Profile:** `online` = an organisation active in many places (camp organiser, webshop): the local-business
+  checks (town in the title, phone + address on every page, hours/map in the code) are not scored and never
+  suggested, as in findability-service. `local` (default) = one address; without a known town (`--city` or
+  schema address) the town check drops too.
 - **Preview sites:** a preview with `noindex`/`Disallow: /` scores zero on access. `--assume-indexable new` counts
   that one switch as "on at go-live" and the report says so. Score the preview URL, not localhost: speed and
   AI-bot blocking only show on the real host.

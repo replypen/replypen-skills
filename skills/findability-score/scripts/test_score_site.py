@@ -113,6 +113,26 @@ class CrawlSampleTest(unittest.TestCase):
         self.assertTrue(c["sitemap_ok"])
 
 
+class ProfileTest(unittest.TestCase):
+    def finish(self, body: str, profile: str, city: str = "") -> dict:
+        orig, s.weight_speed = s.weight_speed, lambda c: {"score": 1.0, "detail": "", "source": "weight", "lcp_s": 1.0}
+        try:
+            return s.finish(crawl_of(body), False, False, 1, city, profile)
+        finally:
+            s.weight_speed = orig
+
+    def test_online_drops_local_business_checks_and_their_tips(self):
+        res = self.finish(GOOD, "online", city="Teststad")
+        self.assertTrue(s.LOCAL_ONLY.isdisjoint(res["checks"]))
+        page = s.render_compare(res, res, "nl", "X", None, None, [])
+        self.assertNotIn("gemeente in de titel", page)
+        self.assertNotIn("openingsuren", page)
+
+    def test_place_needs_a_known_town(self):
+        self.assertNotIn("place", self.finish(BAD, "local")["checks"])
+        self.assertIn("place", self.finish(GOOD, "local", city="Teststad")["checks"])
+
+
 class RenderTest(unittest.TestCase):
     def test_headline_follows_the_measurement(self):
         good, bad = scored(GOOD), scored(BAD)

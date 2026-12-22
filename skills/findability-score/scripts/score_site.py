@@ -45,6 +45,9 @@ BUSINESS_TYPES = {"LocalBusiness", "Dentist", "MedicalBusiness", "MedicalClinic"
                   "SportsOrganization", "SportsClub", "SportsTeam", "NGO", "ChildCare", "SummerCamp", "Campground"}
 BUSINESS_FIELDS = ["name", "address", "telephone", "url", "openingHoursSpecification", "geo", "image", "sameAs"]
 MAX_PAGES = 20
+# Checks for a business at one address. Profile "online" (an organisation active in many places, e.g. a camp
+# organiser) drops them, as findability-service does; "place" also drops when no town is known.
+LOCAL_ONLY = {"nap", "place", "schema_fields"}
 TIMEOUT = 20
 
 
@@ -477,13 +480,16 @@ def weight_speed(c: dict) -> dict:
 
 
 def run_score(url: str, assume_indexable: bool, use_lh: bool, runs: int, city: str,
-              sample: list[str] | None = None) -> dict:
-    return finish(crawl(url, sample), assume_indexable, use_lh, runs, city)
+              sample: list[str] | None = None, profile: str = "local") -> dict:
+    return finish(crawl(url, sample), assume_indexable, use_lh, runs, city, profile)
 
 
-def finish(c: dict, assume_indexable: bool, use_lh: bool, runs: int, city: str) -> dict:
+def finish(c: dict, assume_indexable: bool, use_lh: bool, runs: int, city: str, profile: str = "local") -> dict:
     speed = (lighthouse(c["base"] + "/", runs) if use_lh else None) or weight_speed(c)
     s = score_site(c, assume_indexable, city, speed)
+    na = set(LOCAL_ONLY if profile == "online" else ()) | ({"place"} if not s["checks"]["place"]["detail"] else set())
+    s["checks"] = {k: v for k, v in s["checks"].items() if k not in na}  # not scored and never suggested
+    s["profile"], s["na"] = profile, sorted(na)
     s["totals"] = totals(s)
     return s
 
@@ -827,6 +833,8 @@ def main() -> None:
                        help="Lighthouse runs per site (median)")
         p.add_argument("--city", default="", help="town to look for in title/first lines (default: from schema)")
         p.add_argument("--json", help="write the raw scores here")
+        p.add_argument("--profile", choices=["local", "online"], default="local",
+                       help="online = active in many places (no single address/town): drops the local-business checks")
         if name == "compare":
             p.add_argument("--lang", choices=["nl", "en"], default="nl")
             p.add_argument("--name", required=True)
@@ -849,7 +857,7 @@ def main() -> None:
         print(a.out)
         return
     if a.cmd == "score":
-        s = run_score(a.urls[0], a.assume_indexable, a.lighthouse, a.runs, a.city)
+        s = run_score(a.urls[0], a.assume_indexable, a.lighthouse, a.runs, a.city, profile=a.profile)
         out = json.dumps(s, indent=1, ensure_ascii=False)
         Path(a.json).write_text(out) if a.json else print(out)
         return
@@ -858,13 +866,13 @@ def main() -> None:
     else:
         ai_flag = a.assume_indexable or ""
         c_new, c_old = crawl(a.urls[1]), crawl(a.urls[0])
-        new = finish(c_new, ai_flag in ("new", "both"), a.lighthouse, a.runs, a.city)
-        city = a.city or new["checks"]["place"]["detail"]  # same town for both sites
-        old = finish(c_old, ai_flag in ("old", "both"), a.lighthouse, a.runs, city)
+        new = finish(c_new, ai_flag in ("new", "both"), a.lighthouse, a.runs, a.city, a.profile)
+        city = a.city or new["checks"].get("place", {}).get("detail", "")  # same town for both sites
+        old = finish(c_old, ai_flag in ("old", "both"), a.lighthouse, a.runs, city, a.profile)
         if old["speed"]["source"] != new["speed"]["source"]:  # Lighthouse failed for one: same method for both
             sys.stderr.write("speed: Lighthouse missing for one site, both measured by page weight\n")
-            new = finish(c_new, ai_flag in ("new", "both"), False, 1, a.city)
-            old = finish(c_old, ai_flag in ("old", "both"), False, 1, city)
+            new = finish(c_new, ai_flag in ("new", "both"), False, 1, a.city, a.profile)
+            old = finish(c_old, ai_flag in ("old", "both"), False, 1, city, a.profile)
         if a.json:
             Path(a.json).write_text(json.dumps([old, new], indent=1, ensure_ascii=False))
     load = lambda f: json.loads(Path(f).read_text()) if f else None  # noqa: E731
