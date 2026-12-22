@@ -898,6 +898,12 @@ PART_WHY = {
                   "Google knows which English page belongs to which Dutch one."),
 }
 
+# An organisation with offers in many places: its facts are who it is and what it offers, not one address.
+PART_WHY_ONLINE = {
+    "facts": ("Wie je bent en wat je aanbiedt, staat zo in de code dat machines het zeker juist overnemen.",
+              "Who you are and what you offer is in the code so machines copy it correctly."),
+}
+
 CSS = """
 :root{color-scheme:light;--ink:#14212b;--muted:#4f5d6a;--line:#e3e8ed;--old:#9aa7b2;--new:#0f7b5f;--new-soft:#e3f4ee;
 --warn:#b42318;--warn-soft:#fdecea;--card:#f6f8fa;--amber:#8a5500;--amber-soft:#fff4e0}
@@ -1070,6 +1076,7 @@ def render_compare(old: dict, new: dict, lang: str, name: str, rankings: dict | 
              f'<b>{tn["overall"]}</b>/100</span>{speed}</div>')
 
     rows = []
+    why = PART_WHY_ONLINE if new.get("profile") == "online" else {}
     for pt, label in PARTS.items():
         if pt not in tn["parts"] or pt == "speed":
             continue
@@ -1081,7 +1088,7 @@ def render_compare(old: dict, new: dict, lang: str, name: str, rankings: dict | 
         gain = (f'<span class="pill top3 gain">+{nv - ov}</span>' if nv - ov > 0 else
                 f'<span class="pill no gain">{t["ok"]}</span>' if nv >= 95 else "")
         rows.append((nv - ov, f'<div class="part"><div><div class="name">{e(label[i])}</div>'
-                              f'<div class="why">{e(PART_WHY[pt][i])}</div>{note}</div>'
+                              f'<div class="why">{e(why.get(pt, PART_WHY[pt])[i])}</div>{note}</div>'
                               f'<div class="bars">{bar_pair(ov, nv, t, nums=True)}{gain}</div></div>'))
     parts_html = "".join(h for _, h in sorted(rows, key=lambda r: -r[0]))
 
