@@ -136,7 +136,9 @@ class Page(HTMLParser):
         if tag == self._cap:
             txt = " ".join("".join(self._buf).split())
             if tag == "title":
-                self.title = txt
+                # the first <title> outside <svg>: inline icons carry their own <title> ("angle-up icon")
+                if not self.title and "svg" not in self._stack:
+                    self.title = txt
             else:
                 self.headings.append(txt)
             self._cap = None

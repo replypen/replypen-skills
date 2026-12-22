@@ -70,6 +70,10 @@ class ScoreTest(unittest.TestCase):
 
 
 class RobustnessTest(unittest.TestCase):
+    def test_svg_icon_titles_are_not_the_page_title(self):
+        p = s.parse('<html><head><title>Kampen | Org</title></head><body><svg><title>angle-up icon</title></svg></body></html>')
+        self.assertEqual(p.title, "Kampen | Org")
+
     def test_graph_once_and_odd_types(self):
         page = s.parse('<script type="application/ld+json">{"@graph":[{"@type":{"x":1}},{"@type":"Dentist",'
                        '"@graph":[{"@type":"Person"}]}]}</script>')
