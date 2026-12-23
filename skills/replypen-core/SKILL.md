@@ -39,13 +39,13 @@ project-scoped read or change, obtain the project's scope and policy; never gues
 | You have / need | Read |
 | --- | --- |
 | A run link or an escalation ticket | [run-investigation.md](references/run-investigation.md) |
-| A chat share link (`/s/<token>`) plus what should change | [shared-chat.md](references/shared-chat.md) |
+| A chat link (`/s/<token>` or `/projects/<p>/chat?thread=<id>`) plus what should change | [shared-chat.md](references/shared-chat.md) |
 | A production fact the trace doesn't show | [production-reads.md](references/production-reads.md) |
 | A decided diagnosis to hand back | [finding-handoff.md](references/finding-handoff.md) |
 | Tenant brain lessons that belong in a setting or the project brain | [tenant-brain-placement.md](references/tenant-brain-placement.md) |
 | Writing or cleaning up the project's `replypen` wrapper (shape, monthly check) | [wrapper.md](references/wrapper.md) |
 
-Any pasted ReplyPen link (run, shared chat, bare share token): `rp run inspect '<link>'` first, never the
+Any pasted ReplyPen link (run, shared chat, dashboard chat, bare share token): `rp run inspect '<link>'` first, never the
 HTML page. It names the project and tenant and writes an index to read before the full dump.
 
 Command truth: `rp <cmd> --help`. This skill keeps examples few on purpose.
