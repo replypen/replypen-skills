@@ -99,11 +99,12 @@ def main() -> int:
                 shot = a.out / f"{slug(path)}-{width}"
                 if not resp or resp.status != 200:
                     problems.append(f"{path} @{width}: HTTP {resp.status if resp else 'none'}")
-                over = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+                # Against the asked width: a mobile page's innerWidth grows along with content that is too wide.
+                over = page.evaluate("document.documentElement.scrollWidth") - width
                 if over > 1:
-                    wide = page.evaluate("""() => [...document.querySelectorAll('body *')]
-                        .filter(e => e.getBoundingClientRect().right > window.innerWidth + 1)
-                        .slice(0, 5).map(e => e.tagName.toLowerCase() + '.' + [...e.classList].join('.'))""")
+                    wide = page.evaluate("""w => [...document.querySelectorAll('body *')]
+                        .filter(e => e.getBoundingClientRect().right > w + 1)
+                        .slice(0, 5).map(e => e.tagName.toLowerCase() + '.' + [...e.classList].join('.'))""", width)
                     problems.append(f"{path} @{width}: {over}px horizontal overflow, e.g. {wide}")
                 problems += [f"{path} @{width}: console error: {e}" for e in errors]
                 page.screenshot(path=f"{shot}.png", full_page=True)
