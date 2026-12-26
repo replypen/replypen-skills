@@ -91,6 +91,12 @@ with what matters to us", built before they ask. No CMS, no Cloudflare login for
      contrast, a phone layout that works, speed and image weight, a clear way to book or call, an urgent-help path,
      accessible menu and focus, `<details>` FAQ, `<dialog>` lightbox (`website-dev` `interactions.md`). A sticky
      header, task cards or a new hero only where the old site fails at that job, never as a house style.
+   - **The teaser never leaves itself:** no link to the owner's real site (contact form, legal pages, PDFs, a
+     sister business, vacancies) and nothing sent to the owner. Rebuild each target on the teaser: a demo form that
+     only shows its thank-you text (`form-action 'none'`), the legal texts as own pages, a PDF copied under
+     `assets/`; keep `contact_form_action` empty until go-live, since a wired ReplyPen form mails the owner's inbox.
+     Third parties (maps, emergency lines, social) and `mailto:`/`tel:` are fine. Grep the build for the owner's
+     domains (their e-mail domains, a group site) and for any `<form action="http…">` before hand-off.
    - **No family resemblance:** every site from this kit must look like its own old site, not like its siblings.
      Put the new home next to two other kit-built sites: same header, same card trio, same hero → redo it.
    - **The pain point, solved on the page:** usually the SaaS's own embed where the visitor decides (below), styled
