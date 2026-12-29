@@ -688,7 +688,7 @@ button.shots:hover .zoom{background:var(--ink)}
 .proof strong{font-size:22px}
 .proof .old{font-size:16px}
 .proof a{font-size:15px;font-weight:700}
-.ft{display:inline-flex;align-items:baseline;gap:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ft{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ft .old{color:var(--soft)}
 .ft .arr{color:var(--soft)}
 .ft strong{color:var(--brand);line-height:1.1}
